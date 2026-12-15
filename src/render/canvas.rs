@@ -238,7 +238,7 @@ pub(super) fn draw_calendar_line(
     Ok(())
 }
 
-/// 5x7 bitmap glyphs for the clock face (digits and separators).
+/// 5x7 bitmap glyphs for the clock, dates and battery levels.
 fn glyph(character: char) -> [u8; 7] {
     match character {
         '0' => [14, 17, 19, 21, 25, 17, 14],
@@ -253,6 +253,7 @@ fn glyph(character: char) -> [u8; 7] {
         '9' => [14, 17, 17, 15, 1, 1, 14],
         ':' => [0, 4, 4, 0, 4, 4, 0],
         '/' => [1, 2, 2, 4, 8, 8, 16],
+        '%' => [25, 26, 2, 4, 8, 11, 19],
         ' ' => [0; 7],
         _ => [14, 17, 1, 2, 4, 0, 4],
     }

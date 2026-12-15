@@ -2,7 +2,7 @@
 //! battery level, packed against the right edge of the region (next to the
 //! clock).
 
-use super::canvas::{Canvas, TextAlign};
+use super::canvas::Canvas;
 use super::device_icon;
 use crate::layout::{Layout, PixelRegion};
 use crate::platform::bluetooth_battery::BluetoothBattery;
@@ -49,19 +49,21 @@ pub(super) fn draw_bluetooth_battery_header(
         let filled = icon_size * i32::from(battery.percent.min(100)) / 100;
         canvas.rect(gauge_x, gauge_y, filled, gauge_height, level_color);
 
-        canvas.aligned_text(
-            slot_x,
-            gauge_y + gauge_height + padding / 2,
-            slot_width,
-            font_size,
+        // Percentage in the clock's bitmap digits, centered under the icon.
+        let label = format!("{}%", battery.percent);
+        let scale = (font_size * 2 / 3 / 7).max(1);
+        let label_width = label.chars().count() as i32 * 6 * scale - scale;
+        canvas.text(
+            slot_x + (slot_width - label_width) / 2,
+            gauge_y + gauge_height + padding / 2 + (font_size - 7 * scale) / 2,
+            &label,
+            scale,
             if battery.percent <= 50 {
                 level_color
             } else {
                 layout.text
             },
-            &format!("{}%", battery.percent),
-            TextAlign::Center,
-        )?;
+        );
     }
     Ok(())
 }
