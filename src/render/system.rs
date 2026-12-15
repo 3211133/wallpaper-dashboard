@@ -1,4 +1,4 @@
-//! This PC at a glance: CPU, memory, system drive and uptime, packed against
+//! This PC at a glance: CPU, memory, each fixed drive and uptime, packed against
 //! the left edge of the region. Each item is a big bitmap-digit value, a thin
 //! gauge and a small label, like the device batteries next to it.
 
@@ -18,7 +18,7 @@ pub(super) fn draw_system(
     padding: i32,
     layout: &Layout,
     font_size: i32,
-    stats: SystemStats,
+    stats: &SystemStats,
 ) -> AppResult<()> {
     // Same vertical rhythm as the battery column: value, gauge, label.
     let value_height = font_size * 12 / 5;
@@ -29,24 +29,30 @@ pub(super) fn draw_system(
     let stack_height = value_height + padding / 2 + gauge_height + padding / 2 + font_size;
     let top = region.y + (region.height - stack_height).max(0) / 2;
 
-    let items: [(String, Option<u8>, &str); 4] = [
+    let mut items: Vec<(String, Option<u8>, String)> = vec![
         (
             format!("{}%", stats.cpu_percent),
             Some(stats.cpu_percent),
-            "CPU",
+            "CPU".to_owned(),
         ),
         (
             format!("{}%", stats.memory_percent),
             Some(stats.memory_percent),
-            "メモリ",
+            "メモリ".to_owned(),
         ),
-        (
-            format_bytes(stats.disk_free_bytes),
-            Some(stats.disk_used_percent()),
-            "C: 空き",
-        ),
-        (format_uptime(stats.uptime_seconds), None, "起動から"),
     ];
+    for disk in &stats.disks {
+        items.push((
+            format_bytes(disk.free_bytes),
+            Some(disk.used_percent()),
+            format!("{}: 空き", disk.letter),
+        ));
+    }
+    items.push((
+        format_uptime(stats.uptime_seconds),
+        None,
+        "起動から".to_owned(),
+    ));
     for (index, (value, load, label)) in items.iter().enumerate() {
         let slot_x = region.x + index as i32 * (slot_width + gap);
         if slot_x + slot_width > region.x + region.width {

@@ -63,7 +63,7 @@ cargo run --release --offline -- render --layout layouts/calendar-dashboard.xml 
 | `wallpaper` | `version="2"`、`background` `panel` `accent` `text` `muted`（必須の色）、`saturday`（既定 `#78AAF5`）、`holiday`（日曜・祝日、既定 `#F07878`）、`padding`、`gap` | ルート。縦並び |
 | `row` / `column` | `weight`、`gap`、`padding` | 子要素を横／縦に並べる。子は1つ以上必要 |
 | `spacer` | `weight` | 何も描かない空き |
-| `system` | `weight`、`font-size` | このPCのCPU使用率、メモリ使用率、システムドライブ（通常C:）の空き容量、起動からの時間を、ドット数字の値・ゲージ・小さな見出しの3段で左端から並べる。CPUは描画のたびに0.25秒測る。使用率は75%以上で黄、90%以上で赤 |
+| `system` | `weight`、`font-size` | このPCのCPU使用率、メモリ使用率、内蔵ドライブ（C:、D:…）ごとの空き容量、起動からの時間を、ドット数字の値・ゲージ・小さな見出しの3段で左端から並べる。CPUは描画のたびに0.25秒測る。使用率は75%以上で黄、90%以上で赤 |
 | `battery` | `weight`、`font-size` | 接続中Bluetooth機器を種類の絵（キーボード、マウス、ヘッドホン、ゲームパッド、その他）と残量で示し、領域の右端から左へ並べる。時計の左に置く想定。機器がなければ何も描かない。種類の決め方は [bluetooth-battery.md](bluetooth-battery.md) |
 | `clock` | `weight`、`style`（`thin` または `pixel`、既定 `pixel`）、`date-size`、`time-size` | 日付と時刻を右寄せで表示する。`thin` は細いなめらかな書体（Segoe UI Light）で「12月16日」と時刻、`pixel` は5×7ドットの数字 |
 | `week` | `weight`、`offset`（0=今週, 1=来週, 2=再来週）、`date-size`、`detail-size`、`max-events` | 日曜始まりの1週間7日分。週の見出しは付けない。角丸のマスの左上に時計と同じドット数字で大きく日を書き、行の先頭と1日だけ前に小さく「12/」を付ける（曜日は書かず、日曜・祝日の赤と土曜の青で示す）。その下に祝日名と予定、右下に天気（最高/最低気温とアイコン、今週と来週のみ）を置く。予定がない日は何も書かない。今日はaccent色の細い枠で囲む。日曜・祝日と土曜の日付は `holiday` / `saturday` 色、過ぎた日は薄くする。`max-events` の既定は今週2件、それ以外1件 |

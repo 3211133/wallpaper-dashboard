@@ -296,14 +296,16 @@ fn update_fingerprint(inputs: &RenderInputs) -> String {
         );
     }
 
-    let stats = inputs.system_stats;
+    let stats = &inputs.system_stats;
     hash_field(&mut hash, b"system-cpu", &[stats.cpu_percent]);
     hash_field(&mut hash, b"system-memory", &[stats.memory_percent]);
-    hash_field(
-        &mut hash,
-        b"system-disk-free-gib",
-        &(stats.disk_free_bytes >> 30).to_le_bytes(),
-    );
+    for disk in &stats.disks {
+        hash_field(
+            &mut hash,
+            b"system-disk",
+            format!("{}:{}", disk.letter, disk.free_bytes >> 30).as_bytes(),
+        );
+    }
     hash_field(
         &mut hash,
         b"system-uptime-minutes",
@@ -638,10 +640,15 @@ fn read_render_inputs(
     logger.debug(
         "system.stats.read.completed",
         &format!(
-            "cpu={}% memory={}% disk_free={} uptime={}s",
+            "cpu={}% memory={}% disks={} uptime={}s",
             system_stats.cpu_percent,
             system_stats.memory_percent,
-            system_stats.disk_free_bytes,
+            system_stats
+                .disks
+                .iter()
+                .map(|disk| format!("{}:{}GiB", disk.letter, disk.free_bytes >> 30))
+                .collect::<Vec<_>>()
+                .join(","),
             system_stats.uptime_seconds
         ),
     )?;
@@ -668,7 +675,7 @@ fn render_loaded_inputs(
         inputs.data.as_ref(),
         inputs.clock,
         &inputs.bluetooth_batteries,
-        inputs.system_stats,
+        &inputs.system_stats,
         &inputs.layout,
         output_path,
     )?;

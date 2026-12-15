@@ -29,7 +29,7 @@ pub fn render_bmp(
     calendar: Option<&CalendarSnapshot>,
     clock: LocalDateTime,
     bluetooth_batteries: &[crate::platform::bluetooth_battery::BluetoothBattery],
-    system_stats: crate::platform::system_stats::SystemStats,
+    system_stats: &crate::platform::system_stats::SystemStats,
     layout: &Layout,
     path: &Path,
 ) -> AppResult<()> {
