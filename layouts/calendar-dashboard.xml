@@ -31,6 +31,6 @@
     <week offset="1" date-size="1.60%" detail-size="1.20%" />
     <week offset="2" date-size="1.60%" detail-size="1.20%" />
   </row>
-  <spacer weight="112" />
-  <news weight="292" title="ニュース" font-size="1.60%" max-items="20" columns="2" />
+  <spacer weight="56" />
+  <news weight="348" title="ニュース" font-size="1.80%" max-items="20" columns="2" />
 </wallpaper>
