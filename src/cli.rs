@@ -438,27 +438,61 @@ struct DataScheduleOptions {
     interval_hours: u32,
 }
 
+/// Reads `--flag value` pairs (plus the value-less `--debug`) and hands each
+/// pair to `apply`, which rejects flags the command does not accept.
+fn parse_flags(
+    args: &[String],
+    mut apply: impl FnMut(&str, &str) -> AppResult<()>,
+) -> AppResult<()> {
+    let mut args = args.iter();
+    while let Some(flag) = args.next() {
+        if flag == "-debug" || flag == "--debug" {
+            continue;
+        }
+        if !flag.starts_with("--") {
+            return Err(format!("unexpected argument '{flag}'").into());
+        }
+        let value = args
+            .next()
+            .ok_or_else(|| format!("{flag} requires a value"))?;
+        apply(flag, value)?;
+    }
+    Ok(())
+}
+
+fn unknown_option(flag: &str) -> AppResult<()> {
+    Err(format!("unknown option '{flag}'").into())
+}
+
+fn whole_number_in(
+    value: &str,
+    flag: &str,
+    range: std::ops::RangeInclusive<u32>,
+) -> AppResult<u32> {
+    match value.parse::<u32>() {
+        Ok(number) if range.contains(&number) => Ok(number),
+        _ => Err(format!(
+            "{flag} must be a whole number between {} and {}",
+            range.start(),
+            range.end()
+        )
+        .into()),
+    }
+}
+
 fn parse_data_refresh_options(args: &[String]) -> AppResult<DataRefreshOptions> {
     let mut options = DataRefreshOptions {
         config: PathBuf::from(refresh::DEFAULT_CONFIG),
         output: PathBuf::from(refresh::DEFAULT_OUTPUT),
     };
-    let mut index = 0;
-    while index < args.len() {
-        match args[index].as_str() {
-            "--config" => {
-                index += 1;
-                options.config = PathBuf::from(args.get(index).ok_or("--config requires a path")?);
-            }
-            "--output" => {
-                index += 1;
-                options.output = PathBuf::from(args.get(index).ok_or("--output requires a path")?);
-            }
-            "-debug" | "--debug" => {}
-            other => return Err(format!("unknown option '{other}'").into()),
+    parse_flags(args, |flag, value| {
+        match flag {
+            "--config" => options.config = PathBuf::from(value),
+            "--output" => options.output = PathBuf::from(value),
+            _ => return unknown_option(flag),
         }
-        index += 1;
-    }
+        Ok(())
+    })?;
     Ok(options)
 }
 
@@ -469,38 +503,16 @@ fn parse_data_schedule_options(args: &[String]) -> AppResult<DataScheduleOptions
         at: refresh::DEFAULT_SCHEDULE_TIME.to_owned(),
         interval_hours: 24,
     };
-    let mut index = 0;
-    while index < args.len() {
-        match args[index].as_str() {
-            "--config" => {
-                index += 1;
-                options.config = PathBuf::from(args.get(index).ok_or("--config requires a path")?);
-            }
-            "--output" => {
-                index += 1;
-                options.output = PathBuf::from(args.get(index).ok_or("--output requires a path")?);
-            }
-            "--at" => {
-                index += 1;
-                options.at = args.get(index).ok_or("--at requires HH:MM")?.to_owned();
-            }
-            "--interval-hours" => {
-                index += 1;
-                let value = args
-                    .get(index)
-                    .ok_or("--interval-hours requires a number")?
-                    .parse::<u32>()
-                    .map_err(|_| "--interval-hours must be a whole number")?;
-                if !(1..=24).contains(&value) {
-                    return Err("--interval-hours must be between 1 and 24".into());
-                }
-                options.interval_hours = value;
-            }
-            "-debug" | "--debug" => {}
-            other => return Err(format!("unknown option '{other}'").into()),
+    parse_flags(args, |flag, value| {
+        match flag {
+            "--config" => options.config = PathBuf::from(value),
+            "--output" => options.output = PathBuf::from(value),
+            "--at" => options.at = value.to_owned(),
+            "--interval-hours" => options.interval_hours = whole_number_in(value, flag, 1..=24)?,
+            _ => return unknown_option(flag),
         }
-        index += 1;
-    }
+        Ok(())
+    })?;
     Ok(options)
 }
 
@@ -511,39 +523,18 @@ fn parse_schedule_options(args: &[String]) -> AppResult<ScheduleOptions> {
         data: None,
         interval_minutes: DEFAULT_INTERVAL_MINUTES,
     };
-    let mut index = 0;
-    while index < args.len() {
-        match args[index].as_str() {
-            "--config" => {
-                index += 1;
-                options.config = PathBuf::from(args.get(index).ok_or("--config requires a path")?);
-            }
-            "--output" => {
-                index += 1;
-                options.output = PathBuf::from(args.get(index).ok_or("--output requires a path")?);
-            }
-            "--data" => {
-                index += 1;
-                options.data = Some(PathBuf::from(
-                    args.get(index).ok_or("--data requires a path")?,
-                ));
-            }
+    parse_flags(args, |flag, value| {
+        match flag {
+            "--config" => options.config = PathBuf::from(value),
+            "--output" => options.output = PathBuf::from(value),
+            "--data" => options.data = Some(PathBuf::from(value)),
             "--interval-minutes" => {
-                index += 1;
-                let value = args
-                    .get(index)
-                    .ok_or("--interval-minutes requires a number")?
-                    .parse::<u32>()?;
-                if !(1..=1440).contains(&value) {
-                    return Err("--interval-minutes must be between 1 and 1440".into());
-                }
-                options.interval_minutes = value;
+                options.interval_minutes = whole_number_in(value, flag, 1..=1440)?
             }
-            "-debug" | "--debug" => {}
-            other => return Err(format!("unknown option '{other}'").into()),
+            _ => return unknown_option(flag),
         }
-        index += 1;
-    }
+        Ok(())
+    })?;
     Ok(options)
 }
 
@@ -655,56 +646,31 @@ fn ensure_no_extra(args: &[String]) -> AppResult<()> {
 }
 
 fn parse_options(args: &[String], command: &str) -> AppResult<Options> {
-    let mut config = PathBuf::from(DEFAULT_CONFIG);
-    let mut output = PathBuf::from(DEFAULT_OUTPUT);
-    let mut data = None;
-    let mut layout = None;
-    let mut index = 0;
-    while index < args.len() {
-        match args[index].as_str() {
-            "--config" => {
-                if command != "init" && command != "render" && command != "update" {
-                    return Err("--config is not available for this command".into());
-                }
-                index += 1;
-                config = PathBuf::from(args.get(index).ok_or("--config requires a path")?);
-            }
-            "--output" => {
-                if command == "init" {
-                    return Err("--output is not available for init".into());
-                }
-                index += 1;
-                output = PathBuf::from(args.get(index).ok_or("--output requires a path")?);
-            }
-            "--data" => {
-                if command == "init" {
-                    return Err("--data is not available for init".into());
-                }
-                index += 1;
-                data = Some(PathBuf::from(
-                    args.get(index).ok_or("--data requires a path")?,
-                ));
-            }
-            "--layout" => {
-                if command != "render" {
-                    return Err("--layout is available only for render".into());
-                }
-                index += 1;
-                layout = Some(PathBuf::from(
-                    args.get(index).ok_or("--layout requires a path")?,
-                ));
-            }
-            "-debug" | "--debug" => {}
-            other => return Err(format!("unknown option '{other}'").into()),
+    let mut options = Options {
+        config: PathBuf::from(DEFAULT_CONFIG),
+        output: PathBuf::from(DEFAULT_OUTPUT),
+        data: None,
+        layout: None,
+    };
+    parse_flags(args, |flag, value| {
+        let allowed = match flag {
+            "--config" => matches!(command, "init" | "render" | "update"),
+            "--output" | "--data" => command != "init",
+            "--layout" => command == "render",
+            _ => return unknown_option(flag),
+        };
+        if !allowed {
+            return Err(format!("{flag} is not available for {command}").into());
         }
-        index += 1;
-    }
-    Ok(Options {
-        config,
-        output,
-        data,
-        layout,
-    })
+        match flag {
+            "--config" => options.config = PathBuf::from(value),
+            "--output" => options.output = PathBuf::from(value),
+            "--data" => options.data = Some(PathBuf::from(value)),
+            _ => options.layout = Some(PathBuf::from(value)),
+        }
+        Ok(())
+    })?;
+    Ok(options)
 }
 
 fn print_help() {
