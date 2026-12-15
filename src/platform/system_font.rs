@@ -11,6 +11,24 @@ pub enum TextAlign {
     Right,
 }
 
+/// Typeface, weight (100 thin .. 400 regular .. 700 bold) and alignment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextStyle {
+    pub face: &'static str,
+    pub weight: i32,
+    pub align: TextAlign,
+}
+
+impl TextStyle {
+    pub const fn regular(align: TextAlign) -> Self {
+        Self {
+            face: "Yu Gothic UI",
+            weight: 400,
+            align,
+        }
+    }
+}
+
 #[cfg(windows)]
 pub fn draw_text(
     pixels: &mut [u8],
@@ -22,7 +40,7 @@ pub fn draw_text(
     font_height: i32,
     color: [u8; 3],
     value: &str,
-    align: TextAlign,
+    style: TextStyle,
 ) -> AppResult<()> {
     if value.is_empty() || max_width <= 0 || font_height <= 0 || x >= canvas_width as i32 {
         return Ok(());
@@ -33,7 +51,8 @@ pub fn draw_text(
         return Ok(());
     }
     let region_width = max_width.min(canvas_width as i32 - left);
-    let region_height = (font_height + 8).min(canvas_height as i32 - top);
+    // Room for descenders and for fonts whose glyphs reach below the em box.
+    let region_height = (font_height * 3 / 2 + 8).min(canvas_height as i32 - top);
     if region_width <= 0 || region_height <= 0 {
         return Ok(());
     }
@@ -178,13 +197,13 @@ pub fn draw_text(
             }
         }
 
-        let face: Vec<u16> = "Yu Gothic UI".encode_utf16().chain([0]).collect();
+        let face: Vec<u16> = style.face.encode_utf16().chain([0]).collect();
         let font = CreateFontW(
             -font_height,
             0,
             0,
             0,
-            400,
+            style.weight,
             0,
             0,
             0,
@@ -231,7 +250,7 @@ pub fn draw_text(
             DT_SINGLELINE
                 | DT_END_ELLIPSIS
                 | DT_NOPREFIX
-                | match align {
+                | match style.align {
                     TextAlign::Left => 0,
                     TextAlign::Center => DT_CENTER,
                     TextAlign::Right => DT_RIGHT,
@@ -275,7 +294,7 @@ pub fn draw_text(
     _font_height: i32,
     _color: [u8; 3],
     _value: &str,
-    _align: TextAlign,
+    _style: TextStyle,
 ) -> AppResult<()> {
     Err("system font drawing is supported only on Windows".into())
 }

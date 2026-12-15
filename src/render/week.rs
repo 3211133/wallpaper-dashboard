@@ -1,6 +1,8 @@
 //! One calendar week: seven day cells with date, holiday, weather and events.
 
-use super::canvas::{corner_radius, draw_calendar_line, percentage_pixels, Canvas};
+use super::canvas::{
+    corner_radius, draw_calendar_line, percentage_pixels, Canvas, TextAlign, TextStyle,
+};
 use super::weather_icon;
 use crate::calendar::CalendarDate;
 use crate::data::CalendarSnapshot;
@@ -82,35 +84,32 @@ pub(super) fn draw_week(
                 color
             }
         };
-        // Large day number; the month only where it changes or a row starts.
-        let number = if column == 0 || date.day == 1 {
-            format!("{}/{}", date.month, date.day)
-        } else {
-            date.day.to_string()
-        };
+        // Large day number. Weekdays are left to the date colors (red
+        // Sunday, blue Saturday); the month appears small in the top-right
+        // corner where a row starts or a new month begins.
         let number_font = date_font * 8 / 5;
-        canvas.system_text(
+        canvas.styled_text(
             text_x,
             text_y,
             text_width,
             number_font,
             fade(day_color),
-            &number,
+            &date.day.to_string(),
+            TextStyle {
+                align: TextAlign::Left,
+                ..super::clock::THIN
+            },
         )?;
-        // Weekday, small, on the right and level with the number's foot.
-        let weekday_color = if day_color == layout.text {
-            layout.muted
-        } else {
-            day_color
-        };
-        canvas.system_text_right(
-            text_x,
-            text_y + number_font - date_font,
-            text_width,
-            date_font,
-            fade(weekday_color),
-            date.weekday_label(),
-        )?;
+        if column == 0 || date.day == 1 {
+            canvas.system_text_right(
+                text_x,
+                text_y + number_font - date_font,
+                text_width,
+                date_font,
+                fade(layout.muted),
+                &format!("{}月", date.month),
+            )?;
+        }
         text_y += number_font + 6;
         if let Some(name) = holiday {
             draw_calendar_line(

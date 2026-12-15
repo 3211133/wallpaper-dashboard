@@ -4,7 +4,7 @@
 use crate::data::MAX_NEWS_ITEMS;
 use crate::layout::{
     color_string, format_percent, parse_color, parse_percent, BatteryLayout, ClockLayout,
-    Direction, Layout, NewsLayout, Node, NodeKind, Stack, WeekLayout,
+    ClockStyle, Direction, Layout, NewsLayout, Node, NodeKind, Stack, WeekLayout,
 };
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -211,8 +211,22 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
             })
         }
         "clock" => {
-            reject_unknown_attributes(element, &["weight", "date-size", "time-size"])?;
+            reject_unknown_attributes(element, &["weight", "style", "date-size", "time-size"])?;
+            let style = match element.attributes.get("style") {
+                None => ClockStyle::Pixel,
+                Some(attribute) => match attribute.value.trim() {
+                    "pixel" => ClockStyle::Pixel,
+                    "thin" => ClockStyle::Thin,
+                    other => {
+                        return Err(format!(
+                            "{}:{}: <clock> style must be pixel or thin, not '{other}'",
+                            attribute.line, attribute.column
+                        ))
+                    }
+                },
+            };
             NodeKind::Clock(ClockLayout {
+                style,
                 date_size: font_attribute(element, "date-size")?,
                 time_size: font_attribute(element, "time-size")?,
             })
@@ -317,7 +331,8 @@ fn write_node(output: &mut String, node: &Node, depth: usize) {
             format!("font-size=\"{}\"", format_percent(battery.font_size))
         }
         NodeKind::Clock(clock) => format!(
-            "date-size=\"{}\" time-size=\"{}\"",
+            "style=\"{}\" date-size=\"{}\" time-size=\"{}\"",
+            clock.style.key(),
             format_percent(clock.date_size),
             format_percent(clock.time_size)
         ),
@@ -714,7 +729,7 @@ impl XmlParser {
 #[cfg(test)]
 mod tests {
     use super::{parse_source, to_xml};
-    use crate::layout::NodeKind;
+    use crate::layout::{ClockStyle, NodeKind};
 
     const BUNDLED: &str = include_str!("../../layouts/calendar-dashboard.xml");
 
@@ -774,6 +789,28 @@ mod tests {
             parse_source(&encoded).expect("normalized XML is valid"),
             layout
         );
+    }
+
+    #[test]
+    fn clock_style_is_thin_or_pixel() {
+        let thin = parse_source(BUNDLED).expect("bundled layout is valid");
+        let style = |layout: &crate::layout::Layout| {
+            layout
+                .resolve(1_920, 1_080)
+                .expect("fits")
+                .iter()
+                .find_map(|item| match item.kind {
+                    NodeKind::Clock(clock) => Some(clock.style),
+                    _ => None,
+                })
+                .expect("clock placed")
+        };
+        assert_eq!(style(&thin), ClockStyle::Thin);
+        let pixel = parse_source(&BUNDLED.replacen(" style=\"thin\"", "", 1)).unwrap();
+        assert_eq!(style(&pixel), ClockStyle::Pixel);
+        let error = parse_source(&BUNDLED.replacen("style=\"thin\"", "style=\"bold\"", 1))
+            .expect_err("unknown style");
+        assert!(error.contains("style must be pixel or thin"), "{error}");
     }
 
     #[test]

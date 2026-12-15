@@ -58,8 +58,26 @@ pub struct BatteryLayout {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClockLayout {
+    pub style: ClockStyle,
     pub date_size: u32,
     pub time_size: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClockStyle {
+    /// 5x7 bitmap digits.
+    Pixel,
+    /// Thin, smooth system-font digits.
+    Thin,
+}
+
+impl ClockStyle {
+    pub fn key(self) -> &'static str {
+        match self {
+            ClockStyle::Pixel => "pixel",
+            ClockStyle::Thin => "thin",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

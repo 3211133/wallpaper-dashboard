@@ -98,10 +98,6 @@ impl CalendarDate {
         date
     }
 
-    pub fn weekday_label(self) -> &'static str {
-        ["月", "火", "水", "木", "金", "土", "日"][self.weekday_monday_zero()]
-    }
-
     pub fn is_saturday(self) -> bool {
         self.weekday_monday_zero() == 5
     }

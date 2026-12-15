@@ -64,8 +64,8 @@ cargo run --release --offline -- render --layout layouts/calendar-dashboard.xml 
 | `row` / `column` | `weight`、`gap`、`padding` | 子要素を横／縦に並べる。子は1つ以上必要 |
 | `spacer` | `weight` | 何も描かない空き |
 | `battery` | `weight`、`font-size` | 接続中Bluetooth機器を種類の絵（キーボード、マウス、ヘッドホン、ゲームパッド、その他）と残量で示し、領域の右端から左へ並べる。時計の左に置く想定。機器がなければ何も描かない。種類の決め方は [bluetooth-battery.md](bluetooth-battery.md) |
-| `clock` | `weight`、`date-size`、`time-size` | 日付と時刻を右寄せで表示する |
-| `week` | `weight`、`offset`（0=今週, 1=来週, 2=再来週）、`date-size`、`detail-size`、`max-events` | 日曜始まりの1週間7日分。週の見出しは付けない。角丸のマスの左上に大きな日（行の先頭と1日だけ「月/日」）、右上に小さく曜日、その下に祝日名と予定、右下に天気（最高/最低気温とアイコン、今週と来週のみ）を置く。予定がない日は何も書かない。今日はaccent色の細い枠で囲む。日曜・祝日と土曜の日付は `holiday` / `saturday` 色、過ぎた日は薄くする。`max-events` の既定は今週2件、それ以外1件 |
+| `clock` | `weight`、`style`（`thin` または `pixel`、既定 `pixel`）、`date-size`、`time-size` | 日付と時刻を右寄せで表示する。`thin` は細いなめらかな書体（Segoe UI Light）で「12月16日」と時刻、`pixel` は5×7ドットの数字 |
+| `week` | `weight`、`offset`（0=今週, 1=来週, 2=再来週）、`date-size`、`detail-size`、`max-events` | 日曜始まりの1週間7日分。週の見出しは付けない。角丸のマスの左上に細字の大きな日、右上に小さく「12月」（行の先頭と1日だけ。曜日は書かず、日曜・祝日の赤と土曜の青で示す）、その下に祝日名と予定、右下に天気（最高/最低気温とアイコン、今週と来週のみ）を置く。予定がない日は何も書かない。今日はaccent色の細い枠で囲む。日曜・祝日と土曜の日付は `holiday` / `saturday` 色、過ぎた日は薄くする。`max-events` の既定は今週2件、それ以外1件 |
 | `news` | `weight`、`title`、`font-size`、`max-items`（1〜20）、`columns`（1〜4、既定1） | JSON v2の見出しと天気の出典。見出しは上から下へ詰め、列が埋まったら右の列へ進む。領域に入りきらない分は描かない |
 
 値の範囲：`weight` は1〜1000の整数（既定1）、`gap`・`padding` は0〜20%（既定0%）、文字サイズは0.25〜10%、`max-events` は0〜5。

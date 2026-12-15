@@ -60,7 +60,7 @@ pub fn render_bmp(
                 clock_layout,
                 clock,
                 height,
-            ),
+            )?,
             NodeKind::Week(week) => week::draw_week(
                 &mut canvas,
                 region,

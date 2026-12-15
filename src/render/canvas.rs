@@ -1,6 +1,6 @@
 //! RGB pixel buffer with rectangle, bitmap-digit and system-font text drawing.
 
-pub(super) use crate::platform::system_font::TextAlign;
+pub(super) use crate::platform::system_font::{TextAlign, TextStyle};
 use std::error::Error;
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
@@ -166,6 +166,28 @@ impl Canvas {
         value: &str,
         align: TextAlign,
     ) -> AppResult<()> {
+        self.styled_text(
+            x,
+            y,
+            max_width,
+            font_height,
+            color,
+            value,
+            TextStyle::regular(align),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn styled_text(
+        &mut self,
+        x: i32,
+        y: i32,
+        max_width: i32,
+        font_height: i32,
+        color: [u8; 3],
+        value: &str,
+        style: TextStyle,
+    ) -> AppResult<()> {
         crate::platform::system_font::draw_text(
             &mut self.pixels,
             self.width,
@@ -176,7 +198,7 @@ impl Canvas {
             font_height,
             color,
             value,
-            align,
+            style,
         )
     }
 }
