@@ -1,13 +1,13 @@
 <!-- Compiled by wallpaper-dashboard compile-layout. Edit the source XML instead. -->
 <wallpaper version="2" background="#111827" panel="#1D2839" accent="#55C2A3" text="#F0F5FA" muted="#9BAABE" padding="3.00%" gap="1.50%">
-  <row weight="15" gap="1.00%" padding="0.00%">
+  <row weight="1" gap="1.00%" padding="0.00%">
     <battery weight="3" font-size="2.50%" />
     <clock weight="1" date-size="2.00%" time-size="8.50%" />
   </row>
-  <week weight="41" offset="0" title-size="2.10%" date-size="1.60%" detail-size="1.40%" max-events="2" />
-  <row weight="20" gap="1.00%" padding="0.00%">
+  <week weight="2" offset="0" title-size="2.10%" date-size="1.60%" detail-size="1.40%" max-events="2" />
+  <row weight="1" gap="1.00%" padding="0.00%">
     <week weight="1" offset="1" title-size="1.40%" date-size="1.10%" detail-size="0.90%" max-events="1" />
     <week weight="1" offset="2" title-size="1.40%" date-size="1.10%" detail-size="0.90%" max-events="1" />
   </row>
-  <news weight="14" title="ニュース" font-size="1.60%" max-items="3" />
+  <news weight="2" title="ニュース" font-size="1.60%" max-items="3" />
 </wallpaper>
