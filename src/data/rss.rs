@@ -284,7 +284,7 @@ fn normalize_headline(value: &str) -> String {
 mod tests {
     use super::parse_nhk_rss;
 
-    const NHK_FIXTURE: &str = include_str!("../tests/fixtures/nhk-news-rss.xml");
+    const NHK_FIXTURE: &str = include_str!("../../tests/fixtures/nhk-news-rss.xml");
 
     #[test]
     fn parses_and_normalizes_nhk_rss_headlines() {

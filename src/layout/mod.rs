@@ -3,6 +3,9 @@
 //! All lengths (gap, padding, font sizes) are basis points (1/100 %) of the
 //! canvas height, so spacing stays visually uniform in both directions.
 
+pub mod compiled;
+pub mod source;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
     pub background: [u8; 3],

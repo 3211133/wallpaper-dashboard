@@ -1,20 +1,12 @@
-mod bluetooth_battery;
 mod calendar;
 mod cli;
 mod clock;
 mod config;
 mod data;
-mod data_refresh;
 mod layout;
-mod layout_ir;
-mod layout_source;
 mod logging;
-mod renderer;
-mod rss;
-mod scheduler;
-mod system_font;
-mod weather_icon;
-mod wallpaper;
+mod platform;
+mod render;
 
 use std::env;
 use std::process;

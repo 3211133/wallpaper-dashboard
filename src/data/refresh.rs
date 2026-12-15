@@ -2,7 +2,7 @@ use crate::calendar::{current_three_weeks, CalendarDate};
 use crate::clock::{now_local, now_utc_timestamp};
 use crate::data::{parse_data, parse_json_value, JsonValue, MAX_NEWS_ITEMS};
 use crate::logging::Logger;
-use crate::rss::parse_nhk_rss;
+use crate::data::rss::parse_nhk_rss;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::error::Error;
 use std::fs::{self, OpenOptions};
@@ -529,15 +529,15 @@ fn json_string(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{combine_headlines, merge_and_write, parse_settings, parse_weather_response};
-    use crate::rss::parse_nhk_rss;
+    use crate::data::rss::parse_nhk_rss;
     use crate::calendar::CalendarDate;
     use crate::data::parse_data;
     use std::fs;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    const WEATHER_FIXTURE: &str = include_str!("../tests/fixtures/open-meteo-daily.json");
-    const NEWS_FIXTURE: &str = include_str!("../tests/fixtures/nhk-news-rss.xml");
+    const WEATHER_FIXTURE: &str = include_str!("../../tests/fixtures/open-meteo-daily.json");
+    const NEWS_FIXTURE: &str = include_str!("../../tests/fixtures/nhk-news-rss.xml");
 
     fn temporary_path(label: &str) -> PathBuf {
         let nonce = SystemTime::now()
@@ -593,7 +593,7 @@ mod tests {
         let path = temporary_path("merge");
         fs::write(
             &path,
-            include_str!("../examples/calendar-dashboard-data-v2.json"),
+            include_str!("../../examples/calendar-dashboard-data-v2.json"),
         )
         .unwrap();
         let today = CalendarDate {
@@ -692,7 +692,7 @@ mod tests {
     #[test]
     fn failed_response_does_not_replace_existing_data() {
         let path = temporary_path("failure");
-        let previous = include_str!("../examples/calendar-dashboard-data-v2.json");
+        let previous = include_str!("../../examples/calendar-dashboard-data-v2.json");
         fs::write(&path, previous).unwrap();
         let result = merge_and_write(
             "{",

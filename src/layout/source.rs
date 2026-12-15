@@ -29,7 +29,7 @@ pub fn compile_file(source_path: &Path, output_path: &Path) -> AppResult<()> {
     layout
         .resolve(CHECK_WIDTH, CHECK_HEIGHT)
         .map_err(|message| format!("{}: {message}", source_path.display()))?;
-    crate::layout_ir::write_file(output_path, &layout)?;
+    crate::layout::compiled::write_file(output_path, &layout)?;
     Ok(())
 }
 
@@ -719,7 +719,7 @@ mod tests {
     use super::{parse_source, to_xml};
     use crate::layout::NodeKind;
 
-    const BUNDLED: &str = include_str!("../layouts/calendar-dashboard.xml");
+    const BUNDLED: &str = include_str!("../../layouts/calendar-dashboard.xml");
 
     fn week_offsets(source: &str) -> Vec<u8> {
         let layout = parse_source(source).expect("layout is valid");

@@ -1,3 +1,5 @@
+pub mod weather_icon;
+
 use crate::calendar::{current_three_weeks, CalendarDate};
 use crate::clock::LocalDateTime;
 use crate::config::Config;
@@ -75,7 +77,7 @@ impl Canvas {
         color: [u8; 3],
         value: &str,
     ) -> AppResult<()> {
-        crate::system_font::draw_text(
+        crate::platform::system_font::draw_text(
             &mut self.pixels,
             self.width,
             self.height,
@@ -93,7 +95,7 @@ pub fn render_bmp(
     config: &Config,
     calendar: Option<&CalendarSnapshot>,
     clock: LocalDateTime,
-    bluetooth_batteries: &[crate::bluetooth_battery::BluetoothBattery],
+    bluetooth_batteries: &[crate::platform::bluetooth_battery::BluetoothBattery],
     layout: &Layout,
     path: &Path,
 ) -> AppResult<()> {
@@ -410,7 +412,7 @@ fn draw_bluetooth_battery_header(
     padding: i32,
     layout: &Layout,
     font_size: i32,
-    batteries: &[crate::bluetooth_battery::BluetoothBattery],
+    batteries: &[crate::platform::bluetooth_battery::BluetoothBattery],
 ) -> AppResult<()> {
     if batteries.is_empty() {
         return Ok(());
@@ -513,7 +515,7 @@ fn battery_fill_color(percent: u8, healthy_color: [u8; 3]) -> [u8; 3] {
 }
 
 fn battery_header_lines(
-    batteries: &[crate::bluetooth_battery::BluetoothBattery],
+    batteries: &[crate::platform::bluetooth_battery::BluetoothBattery],
     rows_that_fit: usize,
 ) -> Vec<String> {
     if batteries.is_empty() || rows_that_fit == 0 {
@@ -549,10 +551,10 @@ fn battery_header_lines(
 #[cfg(test)]
 mod bluetooth_battery_tests {
     use super::{battery_fill_color, battery_header_lines, render_bmp};
-    use crate::bluetooth_battery::BluetoothBattery;
+    use crate::platform::bluetooth_battery::BluetoothBattery;
     use crate::clock::now_local;
     use crate::config::read_config;
-    use crate::layout_ir;
+    use crate::layout::compiled;
     use std::env;
     use std::path::{Path, PathBuf};
 
@@ -606,7 +608,7 @@ mod bluetooth_battery_tests {
         };
         let output_path = PathBuf::from(output_path);
         let config = read_config(Path::new("dashboard.ini")).expect("read dashboard config");
-        let (layout, _) = layout_ir::read_file(Path::new("layouts/calendar-dashboard.compiled.xml"))
+        let (layout, _) = compiled::read_file(Path::new("layouts/calendar-dashboard.compiled.xml"))
             .expect("read compiled layout");
         render_bmp(
             &config,
@@ -642,14 +644,14 @@ fn draw_weather_line(
     color: [u8; 3],
     weather: &str,
 ) -> AppResult<()> {
-    let Some(icon) = crate::weather_icon::icon_for_weather(weather) else {
+    let Some(icon) = crate::render::weather_icon::icon_for_weather(weather) else {
         return draw_calendar_line(canvas, x, y, width, bottom, font_height, color, weather);
     };
     let icon_size = (font_height * 2).max(14);
     if *y + icon_size + 4 > bottom {
         return Ok(());
     }
-    crate::weather_icon::draw(
+    crate::render::weather_icon::draw(
         &mut canvas.pixels,
         canvas.width,
         canvas.height,

@@ -1,13 +1,13 @@
 use crate::clock::{now_local, LocalDateTime};
 use crate::config::{initialize, read_config, Config};
 use crate::data::{self, CalendarSnapshot};
-use crate::data_refresh;
-use crate::layout_ir;
-use crate::layout_source;
+use crate::data::refresh;
+use crate::layout::compiled;
+use crate::layout::source;
 use crate::logging::Logger;
-use crate::renderer::render_bmp;
-use crate::scheduler;
-use crate::wallpaper::{current_wallpaper_path, set_wallpaper};
+use crate::render::render_bmp;
+use crate::platform::scheduler;
+use crate::platform::wallpaper::{current_wallpaper_path, set_wallpaper};
 use std::env;
 use std::error::Error;
 use std::fs;
@@ -34,7 +34,7 @@ struct Options {
 struct RenderInputs {
     config: Config,
     data: Option<CalendarSnapshot>,
-    bluetooth_batteries: Vec<crate::bluetooth_battery::BluetoothBattery>,
+    bluetooth_batteries: Vec<crate::platform::bluetooth_battery::BluetoothBattery>,
     clock: LocalDateTime,
     layout: crate::layout::Layout,
     layout_fingerprint: String,
@@ -93,7 +93,7 @@ pub fn run(args: &[String], logger: &mut Logger) -> AppResult<()> {
         "refresh-data" => {
             let options = parse_data_refresh_options(&args[1..])?;
             logger.debug("data.refresh.started", "refreshing weather and news data")?;
-            let report = data_refresh::refresh(&options.config, &options.output, logger)?;
+            let report = refresh::refresh(&options.config, &options.output, logger)?;
             logger.info(
                 "data.refresh.completed",
                 &format!(
@@ -175,7 +175,7 @@ pub fn run(args: &[String], logger: &mut Logger) -> AppResult<()> {
         "compile-layout" => {
             ensure_no_extra(&args[1..])?;
             logger.debug("layout.compile.started", "compiling XML layout source")?;
-            layout_source::compile_file(
+            source::compile_file(
                 Path::new(DEFAULT_LAYOUT_SOURCE),
                 Path::new(DEFAULT_LAYOUT_IR),
             )?;
@@ -440,8 +440,8 @@ struct DataScheduleOptions {
 
 fn parse_data_refresh_options(args: &[String]) -> AppResult<DataRefreshOptions> {
     let mut options = DataRefreshOptions {
-        config: PathBuf::from(data_refresh::DEFAULT_CONFIG),
-        output: PathBuf::from(data_refresh::DEFAULT_OUTPUT),
+        config: PathBuf::from(refresh::DEFAULT_CONFIG),
+        output: PathBuf::from(refresh::DEFAULT_OUTPUT),
     };
     let mut index = 0;
     while index < args.len() {
@@ -464,9 +464,9 @@ fn parse_data_refresh_options(args: &[String]) -> AppResult<DataRefreshOptions> 
 
 fn parse_data_schedule_options(args: &[String]) -> AppResult<DataScheduleOptions> {
     let mut options = DataScheduleOptions {
-        config: PathBuf::from(data_refresh::DEFAULT_CONFIG),
-        output: PathBuf::from(data_refresh::DEFAULT_OUTPUT),
-        at: data_refresh::DEFAULT_SCHEDULE_TIME.to_owned(),
+        config: PathBuf::from(refresh::DEFAULT_CONFIG),
+        output: PathBuf::from(refresh::DEFAULT_OUTPUT),
+        at: refresh::DEFAULT_SCHEDULE_TIME.to_owned(),
         interval_hours: 24,
     };
     let mut index = 0;
@@ -569,12 +569,12 @@ fn read_render_inputs(
         "layout.read.started",
         &format!("reading layout {}", layout_path.display()),
     )?;
-    let (layout, layout_fingerprint) = layout_ir::read_file(layout_path)?;
+    let (layout, layout_fingerprint) = compiled::read_file(layout_path)?;
     logger.debug(
         "layout.read.completed",
         &format!(
             "version={} fingerprint={layout_fingerprint}",
-            layout_ir::IR_VERSION
+            compiled::IR_VERSION
         ),
     )?;
     logger.debug("config.read.started", "reading configuration")?;
@@ -604,7 +604,7 @@ fn read_render_inputs(
         "bluetooth.battery.read.started",
         "reading connected Bluetooth battery levels",
     )?;
-    let bluetooth_batteries = crate::bluetooth_battery::read_connected_batteries();
+    let bluetooth_batteries = crate::platform::bluetooth_battery::read_connected_batteries();
     logger.debug(
         "bluetooth.battery.read.completed",
         &format!("device_count={}", bluetooth_batteries.len()),
@@ -737,16 +737,16 @@ fn print_help() {
 #[cfg(test)]
 mod bluetooth_battery_fingerprint_tests {
     use super::{update_fingerprint, RenderInputs};
-    use crate::bluetooth_battery::BluetoothBattery;
+    use crate::platform::bluetooth_battery::BluetoothBattery;
     use crate::clock::LocalDateTime;
     use crate::config::read_config;
-    use crate::layout_ir;
+    use crate::layout::compiled;
     use std::path::Path;
 
     fn inputs(device_name: &str, percent: u8) -> RenderInputs {
         let config = read_config(Path::new("dashboard.ini")).expect("read config fixture");
         let (layout, layout_fingerprint) =
-            layout_ir::read_file(Path::new("layouts/calendar-dashboard.compiled.xml"))
+            compiled::read_file(Path::new("layouts/calendar-dashboard.compiled.xml"))
                 .expect("read layout fixture");
         RenderInputs {
             config,
