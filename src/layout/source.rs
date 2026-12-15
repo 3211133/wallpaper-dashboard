@@ -793,7 +793,7 @@ mod tests {
 
     #[test]
     fn clock_style_is_thin_or_pixel() {
-        let thin = parse_source(BUNDLED).expect("bundled layout is valid");
+        let pixel = parse_source(BUNDLED).expect("bundled layout is valid");
         let style = |layout: &crate::layout::Layout| {
             layout
                 .resolve(1_920, 1_080)
@@ -805,10 +805,12 @@ mod tests {
                 })
                 .expect("clock placed")
         };
-        assert_eq!(style(&thin), ClockStyle::Thin);
-        let pixel = parse_source(&BUNDLED.replacen(" style=\"thin\"", "", 1)).unwrap();
         assert_eq!(style(&pixel), ClockStyle::Pixel);
-        let error = parse_source(&BUNDLED.replacen("style=\"thin\"", "style=\"bold\"", 1))
+        let thin = parse_source(&BUNDLED.replacen("style=\"pixel\"", "style=\"thin\"", 1)).unwrap();
+        assert_eq!(style(&thin), ClockStyle::Thin);
+        let default = parse_source(&BUNDLED.replacen(" style=\"pixel\"", "", 1)).unwrap();
+        assert_eq!(style(&default), ClockStyle::Pixel);
+        let error = parse_source(&BUNDLED.replacen("style=\"pixel\"", "style=\"bold\"", 1))
             .expect_err("unknown style");
         assert!(error.contains("style must be pixel or thin"), "{error}");
     }

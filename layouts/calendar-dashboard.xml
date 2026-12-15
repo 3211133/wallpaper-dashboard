@@ -24,7 +24,7 @@
   -->
   <row weight="161" gap="1.00%">
     <battery weight="3" font-size="2.00%" />
-    <clock weight="1" style="thin" date-size="2.40%" time-size="8.50%" />
+    <clock weight="1" style="pixel" date-size="2.40%" time-size="8.50%" />
   </row>
   <week weight="259" offset="0" date-size="2.00%" detail-size="1.60%" />
   <row weight="128" gap="1.00%">

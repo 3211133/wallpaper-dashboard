@@ -1,8 +1,6 @@
 //! One calendar week: seven day cells with date, holiday, weather and events.
 
-use super::canvas::{
-    corner_radius, draw_calendar_line, percentage_pixels, Canvas, TextAlign, TextStyle,
-};
+use super::canvas::{corner_radius, draw_calendar_line, percentage_pixels, Canvas};
 use super::weather_icon;
 use crate::calendar::CalendarDate;
 use crate::data::CalendarSnapshot;
@@ -84,32 +82,32 @@ pub(super) fn draw_week(
                 color
             }
         };
-        // Large day number. Weekdays are left to the date colors (red
-        // Sunday, blue Saturday); the month appears small in the top-right
-        // corner where a row starts or a new month begins.
+        // Bitmap-digit date, like the clock. Weekdays are left to the date
+        // colors (red Sunday, blue Saturday). Where a row starts or a month
+        // begins, a small "12/" sits before the day, sharing its baseline.
         let number_font = date_font * 8 / 5;
-        canvas.styled_text(
-            text_x,
-            text_y,
-            text_width,
-            number_font,
-            fade(day_color),
-            &date.day.to_string(),
-            TextStyle {
-                align: TextAlign::Left,
-                ..super::clock::THIN
-            },
-        )?;
+        let scale = (number_font * 9 / 10 / 7).max(1);
+        let digits_top = text_y + (number_font - 7 * scale) / 2;
+        let mut day_x = text_x;
         if column == 0 || date.day == 1 {
-            canvas.system_text_right(
-                text_x,
-                text_y + number_font - date_font,
-                text_width,
-                date_font,
-                fade(layout.muted),
-                &format!("{}月", date.month),
-            )?;
+            let month_scale = (scale * 2 / 3).max(1);
+            let month = format!("{}/", date.month);
+            canvas.text(
+                day_x,
+                digits_top + 7 * (scale - month_scale),
+                &month,
+                month_scale,
+                fade(day_color),
+            );
+            day_x += month.chars().count() as i32 * 6 * month_scale;
         }
+        canvas.text(
+            day_x,
+            digits_top,
+            &date.day.to_string(),
+            scale,
+            fade(day_color),
+        );
         text_y += number_font + 6;
         if let Some(name) = holiday {
             draw_calendar_line(

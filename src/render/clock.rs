@@ -5,7 +5,7 @@ use std::error::Error;
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
 
-pub(super) const THIN: TextStyle = TextStyle {
+const THIN: TextStyle = TextStyle {
     face: "Segoe UI Light",
     weight: 300,
     align: TextAlign::Right,
