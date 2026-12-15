@@ -50,7 +50,7 @@ Open-Meteoの天気予報とNHKニュースRSSを取得し、既定では `data/
 
 ### `install-data-schedule`、`data-schedule-status`、`remove-data-schedule`
 
-`install-data-schedule [--at <HH:MM>]` は別の隠しTask Schedulerタスクを登録する。既定は毎日06:00ローカル時刻。`data-schedule-status` で状態を照会し、`remove-data-schedule` で解除する。データ出力ができたら壁紙側の既存タスクを `install-schedule --data data/calendar-dashboard-data-v2.json` で登録し直す。
+`install-data-schedule [--at <HH:MM>] [--interval-hours <1..24>]` は別の隠しTask Schedulerタスクを登録する。既定は毎日06:00ローカル時刻に1回。`--interval-hours` を24未満にすると、`--at` の時刻から指定時間おきに1日中繰り返す（例：`--at 02:00 --interval-hours 1` で毎時）。最初の実行は次に来る `--at` の時刻。`data-schedule-status` で状態を照会し、`remove-data-schedule` で解除する。データ出力ができたら壁紙側の既存タスクを `install-schedule --data data/calendar-dashboard-data-v2.json` で登録し直す。
 
 ### `--help`, `-h`, `--version`, `-V`
 

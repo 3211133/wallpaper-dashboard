@@ -115,17 +115,37 @@ pub fn run(args: &[String], logger: &mut Logger) -> AppResult<()> {
             let options = parse_data_schedule_options(&args[1..])?;
             logger.debug(
                 "data.schedule.install.started",
-                &format!("time={} output={}", options.at, options.output.display()),
+                &format!(
+                    "time={} interval_hours={} output={}",
+                    options.at,
+                    options.interval_hours,
+                    options.output.display()
+                ),
             )?;
-            scheduler::install_data_refresh(&options.config, &options.output, &options.at)?;
+            scheduler::install_data_refresh(
+                &options.config,
+                &options.output,
+                &options.at,
+                options.interval_hours,
+            )?;
             logger.info(
                 "data.schedule.install.completed",
-                &format!("time={}", options.at),
+                &format!(
+                    "time={} interval_hours={}",
+                    options.at, options.interval_hours
+                ),
             )?;
-            println!(
-                "Installed the daily dashboard data refresh task at {}.",
-                options.at
-            );
+            if options.interval_hours < 24 {
+                println!(
+                    "Installed the dashboard data refresh task: every {} hour(s), starting daily at {}.",
+                    options.interval_hours, options.at
+                );
+            } else {
+                println!(
+                    "Installed the daily dashboard data refresh task at {}.",
+                    options.at
+                );
+            }
         }
         "data-schedule-status" => {
             ensure_no_extra(&args[1..])?;
@@ -441,6 +461,7 @@ struct DataScheduleOptions {
     config: PathBuf,
     output: PathBuf,
     at: String,
+    interval_hours: u32,
 }
 
 fn parse_data_refresh_options(args: &[String]) -> AppResult<DataRefreshOptions> {
@@ -472,6 +493,7 @@ fn parse_data_schedule_options(args: &[String]) -> AppResult<DataScheduleOptions
         config: PathBuf::from(data_refresh::DEFAULT_CONFIG),
         output: PathBuf::from(data_refresh::DEFAULT_OUTPUT),
         at: data_refresh::DEFAULT_SCHEDULE_TIME.to_owned(),
+        interval_hours: 24,
     };
     let mut index = 0;
     while index < args.len() {
@@ -487,6 +509,18 @@ fn parse_data_schedule_options(args: &[String]) -> AppResult<DataScheduleOptions
             "--at" => {
                 index += 1;
                 options.at = args.get(index).ok_or("--at requires HH:MM")?.to_owned();
+            }
+            "--interval-hours" => {
+                index += 1;
+                let value = args
+                    .get(index)
+                    .ok_or("--interval-hours requires a number")?
+                    .parse::<u32>()
+                    .map_err(|_| "--interval-hours must be a whole number")?;
+                if !(1..=24).contains(&value) {
+                    return Err("--interval-hours must be between 1 and 24".into());
+                }
+                options.interval_hours = value;
             }
             "-debug" | "--debug" => {}
             other => return Err(format!("unknown option '{other}'").into()),
@@ -718,7 +752,7 @@ fn print_help() {
          wallpaper-dashboard schedule-status\n\
          wallpaper-dashboard remove-schedule\n\
            wallpaper-dashboard refresh-data [--config <path>] [--output <path>] [-debug | --debug]\n\
-           wallpaper-dashboard install-data-schedule [--at <HH:MM>] [--config <path>] [--output <path>] [-debug | --debug]\n\
+           wallpaper-dashboard install-data-schedule [--at <HH:MM>] [--interval-hours <1..24>] [--config <path>] [--output <path>] [-debug | --debug]\n\
            wallpaper-dashboard data-schedule-status\n\
            wallpaper-dashboard remove-data-schedule\n\
          wallpaper-dashboard compile-layout\n\
@@ -727,7 +761,7 @@ fn print_help() {
          'render' writes a BMP using the compiled layout; --layout previews an uncompiled XML. 'update' changes the Windows desktop wallpaper.\n\
          'install-schedule' registers periodic updates (default: every minute).\n\
          'refresh-data' fetches daily weather and news into JSON v2.\n\
-         'install-data-schedule' registers the hidden daily data refresh task (default: 06:00).\n\
+         'install-data-schedule' registers the hidden data refresh task (default: daily at 06:00; --interval-hours repeats it during the day).\n\
          Logs: logs/wallpaper-dashboard.jsonl",
         env!("CARGO_PKG_VERSION")
     );

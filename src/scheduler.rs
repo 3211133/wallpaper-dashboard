@@ -120,11 +120,19 @@ pub fn status() -> AppResult<String> {
 }
 
 #[cfg(windows)]
-pub fn install_data_refresh(config: &Path, output: &Path, at: &str) -> AppResult<()> {
+pub fn install_data_refresh(
+    config: &Path,
+    output: &Path,
+    at: &str,
+    interval_hours: u32,
+) -> AppResult<()> {
     use std::fs;
     use std::process::Command;
 
     parse_schedule_time(at)?;
+    if !(1..=24).contains(&interval_hours) {
+        return Err("--interval-hours must be between 1 and 24".into());
+    }
     let working_directory = std::env::current_dir()?;
     let executable = std::env::current_exe()?;
     let config = absolute_path(config, &working_directory);
@@ -143,7 +151,14 @@ pub fn install_data_refresh(config: &Path, output: &Path, at: &str) -> AppResult
     let user_id = current_user_id()?;
     let arguments =
         hidden_data_refresh_arguments(&wrapper, &executable, &working_directory, &config, &output);
-    let xml = daily_data_task_xml(&user_id, &script_host, &arguments, &working_directory, at)?;
+    let xml = daily_data_task_xml(
+        &user_id,
+        &script_host,
+        &arguments,
+        &working_directory,
+        at,
+        interval_hours,
+    )?;
     let xml_path = std::env::temp_dir().join(format!(
         "wallpaper-dashboard-data-task-{}.xml",
         std::process::id()
@@ -208,6 +223,17 @@ pub fn data_refresh_status() -> AppResult<String> {
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
     ))
+}
+
+/// Task Scheduler repetition for refreshing more than once a day. The daily
+/// trigger restarts the cycle at `--at` each day.
+fn data_refresh_repetition(interval_hours: u32) -> String {
+    if interval_hours >= 24 {
+        return String::new();
+    }
+    format!(
+        "\n      <Repetition>\n        <Interval>PT{interval_hours}H</Interval>\n        <Duration>P1D</Duration>\n        <StopAtDurationEnd>false</StopAtDurationEnd>\n      </Repetition>"
+    )
 }
 
 fn parse_schedule_time(value: &str) -> Result<(u16, u16), String> {
@@ -462,12 +488,14 @@ fn daily_data_task_xml(
     arguments: &str,
     working_directory: &Path,
     at: &str,
+    interval_hours: u32,
 ) -> AppResult<String> {
     let user_id = xml_escape(user_id);
     let executable = xml_escape(&executable.to_string_lossy());
     let arguments = xml_escape(arguments);
     let working_directory = xml_escape(&working_directory.to_string_lossy());
     let start_boundary = local_daily_start_boundary(at)?;
+    let repetition = data_refresh_repetition(interval_hours);
     Ok(format!(
         r#"<?xml version="1.0" ?>
 <Task version="1.3" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -477,7 +505,7 @@ fn daily_data_task_xml(
   <Triggers>
     <CalendarTrigger>
       <Enabled>true</Enabled>
-      <StartBoundary>{start_boundary}</StartBoundary>
+      <StartBoundary>{start_boundary}</StartBoundary>{repetition}
       <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
     </CalendarTrigger>
   </Triggers>
@@ -586,7 +614,12 @@ pub fn status() -> AppResult<String> {
 }
 
 #[cfg(not(windows))]
-pub fn install_data_refresh(_config: &Path, _output: &Path, _at: &str) -> AppResult<()> {
+pub fn install_data_refresh(
+    _config: &Path,
+    _output: &Path,
+    _at: &str,
+    _interval_hours: u32,
+) -> AppResult<()> {
     Err("Task Scheduler registration is supported only on Windows".into())
 }
 
@@ -602,7 +635,15 @@ pub fn data_refresh_status() -> AppResult<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_schedule_time;
+    use super::{data_refresh_repetition, parse_schedule_time};
+
+    #[test]
+    fn data_refresh_repeats_only_when_more_than_daily() {
+        assert!(data_refresh_repetition(24).is_empty());
+        let hourly = data_refresh_repetition(1);
+        assert!(hourly.contains("<Interval>PT1H</Interval>"));
+        assert!(hourly.contains("<Duration>P1D</Duration>"));
+    }
 
     #[test]
     fn daily_schedule_time_requires_valid_hhmm() {

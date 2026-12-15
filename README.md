@@ -50,7 +50,7 @@ JSON v1の互換入力は [docs/data-input-v1.md](docs/data-input-v1.md)、カ�
 
 ```powershell
 cargo run --release --offline -- refresh-data
-cargo run --release --offline -- install-data-schedule --at 06:00
+cargo run --release --offline -- install-data-schedule --at 02:00 --interval-hours 1
 cargo run --release --offline -- data-schedule-status
 ```
 
