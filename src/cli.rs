@@ -21,7 +21,7 @@ const DEFAULT_LAYOUT_SOURCE: &str = "layouts/calendar-dashboard.xml";
 const DEFAULT_LAYOUT_IR: &str = "layouts/calendar-dashboard.compiled.xml";
 const DEFAULT_INTERVAL_MINUTES: u32 = 1;
 // Bump this when the same render model can produce different pixels.
-const RENDERER_FORMAT_VERSION: &str = "15";
+const RENDERER_FORMAT_VERSION: &str = "16";
 const UPDATE_STATE_FORMAT: &str = "v3";
 
 struct Options {
@@ -288,6 +288,11 @@ fn update_fingerprint(inputs: &RenderInputs) -> String {
             battery.name.as_bytes(),
         );
         hash_field(&mut hash, b"bluetooth-battery-percent", &[battery.percent]);
+        hash_field(
+            &mut hash,
+            b"bluetooth-battery-kind",
+            battery.kind.key().as_bytes(),
+        );
     }
 
     match inputs.data.as_ref() {
@@ -599,10 +604,20 @@ fn read_render_inputs(
         "bluetooth.battery.read.started",
         "reading connected Bluetooth battery levels",
     )?;
-    let bluetooth_batteries = crate::platform::bluetooth_battery::read_connected_batteries();
+    let device_rules =
+        crate::devices::read_rules(std::path::Path::new(crate::devices::DEFAULT_DEVICES_FILE))?;
+    let bluetooth_batteries =
+        crate::platform::bluetooth_battery::read_connected_batteries(&device_rules);
     logger.debug(
         "bluetooth.battery.read.completed",
-        &format!("device_count={}", bluetooth_batteries.len()),
+        &format!(
+            "devices={}",
+            bluetooth_batteries
+                .iter()
+                .map(|battery| format!("{}:{}%", battery.kind.key(), battery.percent))
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
     )?;
     Ok(RenderInputs {
         config,
@@ -724,6 +739,7 @@ mod bluetooth_battery_fingerprint_tests {
             bluetooth_batteries: vec![BluetoothBattery {
                 name: device_name.to_owned(),
                 percent,
+                kind: crate::devices::DeviceKind::Headphones,
             }],
             clock: LocalDateTime {
                 year: 2026,

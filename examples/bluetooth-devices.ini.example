@@ -1,0 +1,12 @@
+# Bluetooth機器の種類の指定（任意）
+#
+# 種類はWindowsが知っていれば自動で判定する。判定できない機器や、表示したくない
+# 機器だけをここに書き、bluetooth-devices.ini という名前でプロジェクト直下に置く。
+#
+# 書式: 機器名の先頭部分 = 種類
+#   種類: keyboard, mouse, headphones, gamepad, other, hide（表示しない）
+#   機器名は大文字小文字を区別せず先頭一致。複数当たるときは長い方を使う。
+#   機器名はWindowsの「設定 > Bluetoothとデバイス」に出ている名前。
+
+Node 75 = keyboard
+LE_ATH-M50xBT2 = headphones

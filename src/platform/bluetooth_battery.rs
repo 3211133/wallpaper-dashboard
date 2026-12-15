@@ -3,13 +3,75 @@
 //! Some devices do not report battery data to Windows. Those devices simply do not appear in
 //! this list; this module does not connect to or poll the Bluetooth radio directly.
 
+use crate::devices::{kind_from_system, matching_rule, DeviceKind, DeviceRule};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BluetoothBattery {
     pub name: String,
     pub percent: u8,
+    pub kind: DeviceKind,
 }
 
 const DEVPROP_TYPE_BYTE: u32 = 0x0003;
+const DEVPROP_TYPE_STRING_LIST: u32 = 0x2012;
+
+/// Splits a REG_MULTI_SZ style UTF-16 list (as raw bytes) into strings.
+fn string_list_from_property(property_type: u32, value: &[u8]) -> Vec<String> {
+    if property_type != DEVPROP_TYPE_STRING_LIST {
+        return Vec::new();
+    }
+    let units: Vec<u16> = value
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect();
+    units
+        .split(|unit| *unit == 0)
+        .filter(|part| !part.is_empty())
+        .map(String::from_utf16_lossy)
+        .collect()
+}
+
+/// A device as Windows reports it, before the user's rules are applied.
+struct ReportedDevice {
+    name: String,
+    percent: u8,
+    categories: Vec<String>,
+    instance_id: String,
+    container: Option<Vec<u8>>,
+}
+
+/// Applies the rules, drops hidden devices and keeps one entry per device
+/// container (a headset can appear once per Bluetooth profile).
+fn classify(devices: Vec<ReportedDevice>, rules: &[DeviceRule]) -> Vec<BluetoothBattery> {
+    let mut seen_containers = Vec::new();
+    let mut batteries = Vec::new();
+    for device in devices {
+        let kind = match matching_rule(rules, &device.name) {
+            Some(rule) => match rule.kind {
+                Some(kind) => kind,
+                None => continue,
+            },
+            None => kind_from_system(&device.categories, &device.instance_id),
+        };
+        if let Some(container) = device.container {
+            if seen_containers.contains(&container) {
+                continue;
+            }
+            seen_containers.push(container);
+        }
+        batteries.push(BluetoothBattery {
+            name: device.name,
+            percent: device.percent,
+            kind,
+        });
+    }
+    batteries.sort_by(|left, right| {
+        left.kind
+            .cmp(&right.kind)
+            .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
+    });
+    batteries
+}
 
 fn battery_percent_from_property(property_type: u32, value: &[u8]) -> Option<u8> {
     if property_type != DEVPROP_TYPE_BYTE || value.len() != 1 || value[0] > 100 {
@@ -18,21 +80,22 @@ fn battery_percent_from_property(property_type: u32, value: &[u8]) -> Option<u8>
     Some(value[0])
 }
 
-pub fn read_connected_batteries() -> Vec<BluetoothBattery> {
+pub fn read_connected_batteries(rules: &[DeviceRule]) -> Vec<BluetoothBattery> {
     #[cfg(windows)]
     {
-        windows::read_connected_batteries()
+        classify(windows::read_connected_devices(), rules)
     }
 
     #[cfg(not(windows))]
     {
+        let _ = rules;
         Vec::new()
     }
 }
 
 #[cfg(windows)]
 mod windows {
-    use super::{battery_percent_from_property, BluetoothBattery};
+    use super::{battery_percent_from_property, string_list_from_property, ReportedDevice};
     use std::ffi::c_void;
     use std::mem::size_of;
     use std::ptr;
@@ -66,6 +129,28 @@ mod windows {
             data2: 0x6ee2,
             data3: 0x4701,
             data4: [0xbd, 0x47, 0x8d, 0xdb, 0xf4, 0x25, 0xbb, 0xe5],
+        },
+        property_id: 2,
+    };
+
+    // DEVPKEY_DeviceContainer_Category: string list such as "Input.Keyboard".
+    const CONTAINER_CATEGORY: DevPropKey = DevPropKey {
+        format_id: Guid {
+            data1: 0x78c3_4fc8,
+            data2: 0x104a,
+            data3: 0x4aca,
+            data4: [0x9e, 0xa4, 0x52, 0x4d, 0x52, 0x99, 0x6e, 0x57],
+        },
+        property_id: 90,
+    };
+
+    // DEVPKEY_Device_ContainerId: one GUID per physical device.
+    const CONTAINER_ID: DevPropKey = DevPropKey {
+        format_id: Guid {
+            data1: 0x8c7e_d206,
+            data2: 0x3f8a,
+            data3: 0x4827,
+            data4: [0xb3, 0xab, 0xae, 0x9e, 0x1f, 0xae, 0xfc, 0x6c],
         },
         property_id: 2,
     };
@@ -139,7 +224,7 @@ mod windows {
         }
     }
 
-    pub(super) fn read_connected_batteries() -> Vec<BluetoothBattery> {
+    pub(super) fn read_connected_devices() -> Vec<ReportedDevice> {
         // SAFETY: null filters request the local machine's present device instances.
         let handle = unsafe {
             SetupDiGetClassDevsW(
@@ -153,7 +238,7 @@ mod windows {
             return Vec::new();
         }
         let device_info_set = DeviceInfoSet(handle);
-        let mut batteries = Vec::new();
+        let mut devices = Vec::new();
         let mut index = 0;
 
         loop {
@@ -201,19 +286,48 @@ mod windows {
             if name.trim().is_empty() {
                 continue;
             }
-            batteries.push(BluetoothBattery { name, percent });
+            let categories = property_bytes(device_info_set.0, &mut device, &CONTAINER_CATEGORY)
+                .map(|(property_type, value)| string_list_from_property(property_type, &value))
+                .unwrap_or_default();
+            let container = property_bytes(device_info_set.0, &mut device, &CONTAINER_ID)
+                .map(|(_, value)| value);
+            devices.push(ReportedDevice {
+                name,
+                percent,
+                categories,
+                instance_id,
+                container,
+            });
         }
+        devices
+    }
 
-        batteries.sort_by(|left, right| {
-            left.name
-                .to_lowercase()
-                .cmp(&right.name.to_lowercase())
-                .then_with(|| left.percent.cmp(&right.percent))
-        });
-        batteries.dedup_by(|left, right| {
-            left.name.eq_ignore_ascii_case(&right.name) && left.percent == right.percent
-        });
-        batteries
+    fn property_bytes(
+        device_info_set: *mut c_void,
+        device: &mut DeviceInfoData,
+        key: &DevPropKey,
+    ) -> Option<(u32, Vec<u8>)> {
+        let mut property_type = 0;
+        let mut value = vec![0u8; 1024];
+        let mut required_size = 0;
+        // SAFETY: the key is a static DEVPROPKEY and the output buffer size is passed in bytes.
+        let ok = unsafe {
+            SetupDiGetDevicePropertyW(
+                device_info_set,
+                device,
+                key,
+                &mut property_type,
+                value.as_mut_ptr(),
+                value.len() as u32,
+                &mut required_size,
+                0,
+            )
+        };
+        if ok == 0 {
+            return None;
+        }
+        value.truncate(required_size as usize);
+        Some((property_type, value))
     }
 
     fn device_instance_id(
@@ -304,7 +418,67 @@ mod windows {
 
 #[cfg(test)]
 mod tests {
-    use super::battery_percent_from_property;
+    use super::{
+        battery_percent_from_property, classify, string_list_from_property, ReportedDevice,
+    };
+    use crate::devices::{DeviceKind, DeviceRule};
+
+    fn reported(name: &str, categories: &[&str], container: u8) -> ReportedDevice {
+        ReportedDevice {
+            name: name.to_owned(),
+            percent: 80,
+            categories: categories.iter().map(|value| (*value).to_owned()).collect(),
+            instance_id: "BTHLE\\DEV_000A454C6133".to_owned(),
+            container: Some(vec![container]),
+        }
+    }
+
+    #[test]
+    fn devices_are_classified_hidden_deduplicated_and_sorted_by_kind() {
+        let rules = vec![
+            DeviceRule {
+                prefix: "Node 75".to_owned(),
+                kind: Some(DeviceKind::Keyboard),
+            },
+            DeviceRule {
+                prefix: "Spare".to_owned(),
+                kind: None,
+            },
+        ];
+        let batteries = classify(
+            vec![
+                reported("MX Master 3S", &["Input.Mouse"], 1),
+                reported("Node 75 HP JIS-1", &["Unknown"], 2),
+                reported("Spare Mouse", &["Input.Mouse"], 3),
+                reported("Node 75 HP JIS-1 (profile 2)", &["Unknown"], 2),
+            ],
+            &rules,
+        );
+        let summary: Vec<_> = batteries
+            .iter()
+            .map(|battery| (battery.name.as_str(), battery.kind))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                ("Node 75 HP JIS-1", DeviceKind::Keyboard),
+                ("MX Master 3S", DeviceKind::Mouse),
+            ]
+        );
+    }
+
+    #[test]
+    fn category_property_is_a_utf16_string_list() {
+        let mut bytes = Vec::new();
+        for unit in "Input.Mouse\0Unknown\0\0".encode_utf16() {
+            bytes.extend_from_slice(&unit.to_le_bytes());
+        }
+        assert_eq!(
+            string_list_from_property(0x2012, &bytes),
+            vec!["Input.Mouse".to_owned(), "Unknown".to_owned()]
+        );
+        assert!(string_list_from_property(0x0012, &bytes).is_empty());
+    }
 
     #[test]
     fn accepts_reported_bluetooth_battery_percentages() {

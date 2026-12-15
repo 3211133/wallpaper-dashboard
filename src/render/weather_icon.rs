@@ -36,65 +36,14 @@ pub fn icon_for_weather(text: &str) -> Option<WeatherIcon> {
         .map(|(_, icon)| *icon)
 }
 
+use super::vector::{paint, Layer, Shape};
+
 const SUN: [u8; 3] = [250, 196, 72];
 const CLOUD: [u8; 3] = [206, 216, 230];
 const DARK_CLOUD: [u8; 3] = [150, 162, 180];
 const RAIN: [u8; 3] = [104, 168, 245];
 const SNOW: [u8; 3] = [240, 246, 255];
 const FOG: [u8; 3] = [170, 182, 198];
-
-#[derive(Debug, Clone, Copy)]
-enum Shape {
-    Circle {
-        x: f32,
-        y: f32,
-        r: f32,
-    },
-    /// A thick line with round ends.
-    Capsule {
-        x0: f32,
-        y0: f32,
-        x1: f32,
-        y1: f32,
-        r: f32,
-    },
-    /// Convex polygon given clockwise or counter-clockwise.
-    Triangle([(f32, f32); 3]),
-}
-
-impl Shape {
-    fn contains(self, px: f32, py: f32) -> bool {
-        match self {
-            Shape::Circle { x, y, r } => (px - x).powi(2) + (py - y).powi(2) <= r * r,
-            Shape::Capsule { x0, y0, x1, y1, r } => {
-                let (dx, dy) = (x1 - x0, y1 - y0);
-                let length = dx * dx + dy * dy;
-                let t = if length == 0.0 {
-                    0.0
-                } else {
-                    (((px - x0) * dx + (py - y0) * dy) / length).clamp(0.0, 1.0)
-                };
-                let (cx, cy) = (x0 + t * dx, y0 + t * dy);
-                (px - cx).powi(2) + (py - cy).powi(2) <= r * r
-            }
-            Shape::Triangle(points) => {
-                let side = |(ax, ay): (f32, f32), (bx, by): (f32, f32)| {
-                    (bx - ax) * (py - ay) - (by - ay) * (px - ax)
-                };
-                let d0 = side(points[0], points[1]);
-                let d1 = side(points[1], points[2]);
-                let d2 = side(points[2], points[0]);
-                (d0 >= 0.0 && d1 >= 0.0 && d2 >= 0.0) || (d0 <= 0.0 && d1 <= 0.0 && d2 <= 0.0)
-            }
-        }
-    }
-}
-
-/// Shapes painted together in one color; overlaps do not darken.
-struct Layer {
-    color: [u8; 3],
-    shapes: Vec<Shape>,
-}
 
 /// Cloud outline in unit space, moved by (dx, dy) and scaled by `scale`.
 fn cloud(dx: f32, dy: f32, scale: f32) -> Vec<Shape> {
@@ -270,42 +219,15 @@ pub fn draw(
     size: i32,
     icon: WeatherIcon,
 ) {
-    if size < 4 {
-        return;
-    }
-    const SAMPLES: i32 = 4;
-    let layers = layers(icon);
-    let scale = size as f32;
-    for row in y.max(0)..(y + size).min(canvas_height as i32) {
-        for column in x.max(0)..(x + size).min(canvas_width as i32) {
-            let offset = (row as usize * canvas_width as usize + column as usize) * 3;
-            for layer in &layers {
-                let mut covered = 0;
-                for sample_y in 0..SAMPLES {
-                    for sample_x in 0..SAMPLES {
-                        let px = ((column - x) as f32 + (sample_x as f32 + 0.5) / SAMPLES as f32)
-                            / scale;
-                        let py =
-                            ((row - y) as f32 + (sample_y as f32 + 0.5) / SAMPLES as f32) / scale;
-                        if layer.shapes.iter().any(|shape| shape.contains(px, py)) {
-                            covered += 1;
-                        }
-                    }
-                }
-                if covered == 0 {
-                    continue;
-                }
-                let alpha = covered as u32;
-                let total = (SAMPLES * SAMPLES) as u32;
-                for channel in 0..3 {
-                    let base = u32::from(pixels[offset + channel]);
-                    let color = u32::from(layer.color[channel]);
-                    pixels[offset + channel] =
-                        ((color * alpha + base * (total - alpha)) / total) as u8;
-                }
-            }
-        }
-    }
+    paint(
+        pixels,
+        canvas_width,
+        canvas_height,
+        x,
+        y,
+        size,
+        &layers(icon),
+    );
 }
 
 #[cfg(test)]

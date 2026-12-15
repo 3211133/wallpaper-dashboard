@@ -63,7 +63,7 @@ cargo run --release --offline -- render --layout layouts/calendar-dashboard.xml 
 | `wallpaper` | `version="2"`、`background` `panel` `accent` `text` `muted`（必須の色）、`saturday`（既定 `#78AAF5`）、`holiday`（日曜・祝日、既定 `#F07878`）、`padding`、`gap` | ルート。縦並び |
 | `row` / `column` | `weight`、`gap`、`padding` | 子要素を横／縦に並べる。子は1つ以上必要 |
 | `spacer` | `weight` | 何も描かない空き |
-| `battery` | `weight`、`font-size` | 接続中Bluetooth機器の電池残量。機器がなければ何も描かない |
+| `battery` | `weight`、`font-size` | 接続中Bluetooth機器を種類の絵（キーボード、マウス、ヘッドホン、ゲームパッド、その他）と残量で示し、領域の右端から左へ並べる。時計の左に置く想定。機器がなければ何も描かない。種類の決め方は [bluetooth-battery.md](bluetooth-battery.md) |
 | `clock` | `weight`、`date-size`、`time-size` | 日付と時刻を右寄せで表示する |
 | `week` | `weight`、`offset`（0=今週, 1=来週, 2=再来週）、`date-size`、`detail-size`、`max-events` | 日曜始まりの1週間7日分。週の見出しは付けない。各マスの左上に日付と祝日名、その下に予定、右下に天気（最高/最低気温とアイコン、今週と来週のみ）を置く。天気の有無にかかわらず予定の位置はそろう。日曜・祝日と土曜の日付は `holiday` / `saturday` 色、過ぎた日は薄くする。`max-events` の既定は今週2件、それ以外1件 |
 | `news` | `weight`、`title`、`font-size`、`max-items`（1〜20）、`columns`（1〜4、既定1） | JSON v2の見出しと天気の出典。見出しは上から下へ詰め、列が埋まったら右の列へ進む。領域に入りきらない分は描かない |

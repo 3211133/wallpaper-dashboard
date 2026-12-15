@@ -1,6 +1,9 @@
-//! Connected Bluetooth devices with a battery gauge each.
+//! Connected Bluetooth devices: one picture per device kind with its
+//! battery level, packed against the right edge of the region (next to the
+//! clock).
 
-use super::canvas::Canvas;
+use super::canvas::{Canvas, TextAlign};
+use super::device_icon;
 use crate::layout::{Layout, PixelRegion};
 use crate::platform::bluetooth_battery::BluetoothBattery;
 use std::error::Error;
@@ -9,103 +12,66 @@ type AppResult<T> = Result<T, Box<dyn Error>>;
 
 pub(super) fn draw_bluetooth_battery_header(
     canvas: &mut Canvas,
-    header_region: PixelRegion,
-    canvas_width: i32,
+    region: PixelRegion,
     padding: i32,
     layout: &Layout,
     font_size: i32,
     batteries: &[BluetoothBattery],
 ) -> AppResult<()> {
-    if batteries.is_empty() {
-        return Ok(());
-    }
+    let icon_size = font_size * 12 / 5;
+    let gauge_height = (font_size / 5).max(3);
+    let slot_width = font_size * 3;
+    let gap = padding * 2;
+    let stack_height = icon_size + padding / 2 + gauge_height + padding / 2 + font_size;
+    let top = region.y + (region.height - stack_height).max(0) / 2;
+    let shown = visible_count(batteries.len(), region.width, slot_width, gap);
 
-    canvas.rect(
-        header_region.x,
-        header_region.y,
-        header_region.width,
-        header_region.height,
-        layout.panel,
-    );
-    canvas.rect(
-        header_region.x,
-        header_region.y,
-        (canvas_width / 180).max(5),
-        header_region.height,
-        layout.accent,
-    );
+    // Rightmost slot first, so the list grows leftward away from the clock.
+    for (position, battery) in batteries.iter().take(shown).rev().enumerate() {
+        let slot_x =
+            region.x + region.width - (position as i32 + 1) * slot_width - position as i32 * gap;
+        let level_color = battery_fill_color(battery.percent, layout.accent);
+        device_icon::draw(
+            &mut canvas.pixels,
+            canvas.width,
+            canvas.height,
+            slot_x + (slot_width - icon_size) / 2,
+            top,
+            icon_size,
+            battery.kind,
+            layout.text,
+            layout.background,
+        );
 
-    let text_boundary = (header_region.width - padding * 2).max(1);
-    let row_height = (font_size + padding / 2).max(1);
-    let rows_that_fit = ((header_region.height - padding * 2).max(1) / row_height).max(1) as usize;
-    let visible_rows = battery_header_lines(batteries, rows_that_fit);
-    let device_rows = if batteries.len() <= rows_that_fit {
-        batteries.len()
-    } else if rows_that_fit == 1 {
-        1
-    } else {
-        rows_that_fit - 1
-    };
-    let icon_width = (font_size * 4 / 5).max(14);
-    let text_x = header_region.x + padding + icon_width + padding / 2;
-    let text_width = (text_boundary - icon_width - padding / 2).max(1);
-    for (index, line) in visible_rows.iter().enumerate() {
-        let row_y = header_region.y + padding + index as i32 * row_height;
-        if index < device_rows {
-            draw_battery_icon(
-                canvas,
-                header_region.x + padding,
-                row_y + (font_size - (font_size * 2 / 5).max(8)) / 2,
-                font_size,
-                batteries[index].percent,
-                layout.accent,
-                layout.muted,
-                layout.panel,
-            );
-        }
-        canvas.system_text(text_x, row_y, text_width, font_size, layout.text, line)?;
+        let gauge_y = top + icon_size + padding / 2;
+        let gauge_x = slot_x + (slot_width - icon_size) / 2;
+        canvas.rect(gauge_x, gauge_y, icon_size, gauge_height, layout.panel);
+        let filled = icon_size * i32::from(battery.percent.min(100)) / 100;
+        canvas.rect(gauge_x, gauge_y, filled, gauge_height, level_color);
+
+        canvas.aligned_text(
+            slot_x,
+            gauge_y + gauge_height + padding / 2,
+            slot_width,
+            font_size,
+            if battery.percent <= 50 {
+                level_color
+            } else {
+                layout.text
+            },
+            &format!("{}%", battery.percent),
+            TextAlign::Center,
+        )?;
     }
     Ok(())
 }
 
-fn draw_battery_icon(
-    canvas: &mut Canvas,
-    x: i32,
-    y: i32,
-    font_size: i32,
-    percent: u8,
-    healthy_color: [u8; 3],
-    border_color: [u8; 3],
-    empty_color: [u8; 3],
-) {
-    let height = (font_size * 2 / 5).max(8);
-    let total_width = (font_size * 4 / 5).max(14);
-    let terminal_width = (height / 5).max(2);
-    let body_width = (total_width - terminal_width).max(8);
-    let inner_width = (body_width - 2).max(1);
-    let inner_height = (height - 2).max(1);
-    let x_inner = x + 1;
-    let y_inner = y + 1;
-
-    canvas.rect(x, y, body_width, height, border_color);
-    canvas.rect(x_inner, y_inner, inner_width, inner_height, empty_color);
-    let fill_width = inner_width * i32::from(percent.min(100)) / 100;
-    if fill_width > 0 {
-        canvas.rect(
-            x_inner,
-            y_inner,
-            fill_width,
-            inner_height,
-            battery_fill_color(percent, healthy_color),
-        );
+/// How many device slots fit in `width`.
+fn visible_count(devices: usize, width: i32, slot_width: i32, gap: i32) -> usize {
+    if slot_width <= 0 || width < slot_width {
+        return 0;
     }
-    canvas.rect(
-        x + body_width,
-        y + height / 3,
-        terminal_width,
-        (height / 3).max(2),
-        border_color,
-    );
+    devices.min(((width + gap) / (slot_width + gap)) as usize)
 }
 
 fn battery_fill_color(percent: u8, healthy_color: [u8; 3]) -> [u8; 3] {
@@ -116,42 +82,12 @@ fn battery_fill_color(percent: u8, healthy_color: [u8; 3]) -> [u8; 3] {
     }
 }
 
-fn battery_header_lines(batteries: &[BluetoothBattery], rows_that_fit: usize) -> Vec<String> {
-    if batteries.is_empty() || rows_that_fit == 0 {
-        return Vec::new();
-    }
-
-    if batteries.len() <= rows_that_fit {
-        return batteries
-            .iter()
-            .map(|battery| format!("{}  {}%", battery.name, battery.percent))
-            .collect();
-    }
-
-    if rows_that_fit == 1 {
-        let first = &batteries[0];
-        return vec![format!(
-            "{}  {}% ほか{}台",
-            first.name,
-            first.percent,
-            batteries.len() - 1
-        )];
-    }
-
-    let mut lines: Vec<String> = batteries
-        .iter()
-        .take(rows_that_fit - 1)
-        .map(|battery| format!("{}  {}%", battery.name, battery.percent))
-        .collect();
-    lines.push(format!("ほか{}台", batteries.len() - (rows_that_fit - 1)));
-    lines
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{battery_fill_color, battery_header_lines};
+    use super::{battery_fill_color, visible_count};
     use crate::clock::now_local;
     use crate::config::read_config;
+    use crate::devices::DeviceKind;
     use crate::layout::compiled;
     use crate::platform::bluetooth_battery::BluetoothBattery;
     use crate::render::render_bmp;
@@ -163,33 +99,37 @@ mod tests {
             BluetoothBattery {
                 name: "ヘッドホン".to_owned(),
                 percent: 86,
+                kind: DeviceKind::Headphones,
             },
             BluetoothBattery {
                 name: "キーボード".to_owned(),
                 percent: 72,
+                kind: DeviceKind::Keyboard,
+            },
+            BluetoothBattery {
+                name: "マウス".to_owned(),
+                percent: 15,
+                kind: DeviceKind::Mouse,
+            },
+            BluetoothBattery {
+                name: "コントローラー".to_owned(),
+                percent: 100,
+                kind: DeviceKind::Gamepad,
+            },
+            BluetoothBattery {
+                name: "その他".to_owned(),
+                percent: 55,
+                kind: DeviceKind::Other,
             },
         ]
     }
 
     #[test]
-    fn header_shows_each_connected_device_and_percentage() {
-        assert_eq!(
-            battery_header_lines(&fixture_batteries(), 2),
-            vec!["ヘッドホン  86%", "キーボード  72%"]
-        );
-    }
-
-    #[test]
-    fn header_summarizes_devices_that_do_not_fit() {
-        assert_eq!(
-            battery_header_lines(&fixture_batteries(), 1),
-            vec!["ヘッドホン  86% ほか1台"]
-        );
-    }
-
-    #[test]
-    fn header_is_empty_when_windows_has_no_battery_reports() {
-        assert!(battery_header_lines(&[], 4).is_empty());
+    fn only_whole_slots_are_shown() {
+        assert_eq!(visible_count(5, 300, 60, 20), 4);
+        assert_eq!(visible_count(5, 299, 60, 20), 3);
+        assert_eq!(visible_count(2, 300, 60, 20), 2);
+        assert_eq!(visible_count(2, 50, 60, 20), 0);
     }
 
     #[test]

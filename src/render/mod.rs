@@ -5,7 +5,9 @@ mod battery;
 mod bmp;
 mod canvas;
 mod clock;
+mod device_icon;
 mod news;
+mod vector;
 pub mod weather_icon;
 mod week;
 
@@ -47,7 +49,6 @@ pub fn render_bmp(
             NodeKind::Battery(battery) => battery::draw_bluetooth_battery_header(
                 &mut canvas,
                 region,
-                width,
                 padding,
                 layout,
                 percentage_pixels(battery.font_size, height),

@@ -1,8 +1,8 @@
 <!-- Compiled by wallpaper-dashboard compile-layout. Edit the source XML instead. -->
 <wallpaper version="2" background="#111827" panel="#1D2839" accent="#55C2A3" text="#F0F5FA" muted="#9BAABE" saturday="#78AAF5" holiday="#F07878" padding="3.00%" gap="1.50%">
   <row weight="1" gap="1.00%" padding="0.00%">
+    <battery weight="3" font-size="2.00%" />
     <clock weight="1" date-size="2.40%" time-size="8.50%" />
-    <battery weight="2" font-size="2.00%" />
   </row>
   <week weight="2" offset="0" date-size="2.00%" detail-size="1.60%" max-events="2" />
   <row weight="1" gap="1.00%" padding="0.00%">

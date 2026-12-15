@@ -1,6 +1,6 @@
 # 画像生成パイプライン設計
 
-カレンダー画面のBluetooth機器バッテリー入力と表示仕様は、[Bluetooth機器バッテリー表示 v1](bluetooth-battery-v1.md)に記録する。
+カレンダー画面のBluetooth機器バッテリー入力と表示仕様は、[Bluetooth機器バッテリー表示 v1](bluetooth-battery.md)に記録する。
 
 この設計は、最初の案 [wallpaper-dashboard-architecture.md](archive/wallpaper-dashboard-architecture.md) の責務分離を引き継ぐ。具体的な編集形式と実行契約は [レイアウトソース v2](layout-source-v2.md) に定め、実装は [TASK-010](../tasks/task-010-layout-source-compiler.md) で完了した。
 

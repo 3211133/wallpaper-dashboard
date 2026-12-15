@@ -4,6 +4,13 @@ use std::ptr;
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextAlign {
+    Left,
+    Center,
+    Right,
+}
+
 #[cfg(windows)]
 pub fn draw_text(
     pixels: &mut [u8],
@@ -15,7 +22,7 @@ pub fn draw_text(
     font_height: i32,
     color: [u8; 3],
     value: &str,
-    right_aligned: bool,
+    align: TextAlign,
 ) -> AppResult<()> {
     if value.is_empty() || max_width <= 0 || font_height <= 0 || x >= canvas_width as i32 {
         return Ok(());
@@ -214,6 +221,7 @@ pub fn draw_text(
         const DT_SINGLELINE: u32 = 0x0020;
         const DT_END_ELLIPSIS: u32 = 0x8000;
         const DT_NOPREFIX: u32 = 0x0800;
+        const DT_CENTER: u32 = 0x0001;
         const DT_RIGHT: u32 = 0x0002;
         let drawn = DrawTextW(
             dc.0,
@@ -223,7 +231,11 @@ pub fn draw_text(
             DT_SINGLELINE
                 | DT_END_ELLIPSIS
                 | DT_NOPREFIX
-                | if right_aligned { DT_RIGHT } else { 0 },
+                | match align {
+                    TextAlign::Left => 0,
+                    TextAlign::Center => DT_CENTER,
+                    TextAlign::Right => DT_RIGHT,
+                },
         );
 
         SelectObject(dc.0, old_font);
@@ -263,7 +275,7 @@ pub fn draw_text(
     _font_height: i32,
     _color: [u8; 3],
     _value: &str,
-    _right_aligned: bool,
+    _align: TextAlign,
 ) -> AppResult<()> {
     Err("system font drawing is supported only on Windows".into())
 }

@@ -18,8 +18,8 @@
     padding="3.00%"
     gap="1.50%">
   <row weight="1" gap="1.00%">
+    <battery weight="3" font-size="2.00%" />
     <clock weight="1" date-size="2.40%" time-size="8.50%" />
-    <battery weight="2" font-size="2.00%" />
   </row>
   <week weight="2" offset="0" date-size="2.00%" detail-size="1.60%" />
   <row weight="1" gap="1.00%">

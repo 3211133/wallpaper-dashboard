@@ -3,6 +3,7 @@ mod cli;
 mod clock;
 mod config;
 mod data;
+mod devices;
 mod layout;
 mod logging;
 mod platform;
