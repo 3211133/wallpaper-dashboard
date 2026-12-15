@@ -10,7 +10,7 @@ Done（2026-12-15）
 
 ## 設計
 
-- [JSON data provider v1](../docs/data-provider-v1.md) に境界、失敗規則、テスト単位を定義した。
+- [JSON data provider v1](../docs/archive/data-provider-v1.md) に境界、失敗規則、テスト単位を定義した。
 - providerはJSONテキストだけを供給し、readerが `DataSnapshot` へ正規化する。
 - `--data` は実行ごとに再読込する。引数がないときはプレースホルダーを使う。
 - 時計、コンパイル済みレイアウト、描画、OSへの壁紙適用はproviderの責務にしない。

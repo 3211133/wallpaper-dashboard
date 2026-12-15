@@ -63,9 +63,7 @@ pub fn read_config(path: &Path) -> AppResult<Config> {
                 .into())
             }
             _ => {
-                return Err(
-                    format!("{}:{line_number}: unknown key '{key}'", path.display()).into(),
-                )
+                return Err(format!("{}:{line_number}: unknown key '{key}'", path.display()).into())
             }
         }
     }

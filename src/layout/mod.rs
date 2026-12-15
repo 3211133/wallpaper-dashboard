@@ -174,9 +174,13 @@ fn place<'a>(
             },
         };
         match &child.kind {
-            NodeKind::Stack(child_stack) => {
-                place(child_stack, child_region, canvas_height, &child_path, placed)?
-            }
+            NodeKind::Stack(child_stack) => place(
+                child_stack,
+                child_region,
+                canvas_height,
+                &child_path,
+                placed,
+            )?,
             NodeKind::Spacer => {}
             kind => placed.push(Placed {
                 kind,
@@ -336,7 +340,10 @@ mod tests {
         let placed = layout.resolve(1_030, 1_000).expect("fits");
         let first = placed[0].region;
         let second = placed[1].region;
-        assert_eq!((first.x, first.y, first.width, first.height), (20, 20, 490, 960));
+        assert_eq!(
+            (first.x, first.y, first.width, first.height),
+            (20, 20, 490, 960)
+        );
         assert_eq!((second.x, second.width), (520, 490));
     }
 
@@ -365,8 +372,24 @@ mod tests {
         });
         let placed = layout.resolve(400, 200).expect("fits");
         assert_eq!(placed.len(), 2, "spacers are not drawn");
-        assert_eq!(placed[0].region, PixelRegion { x: 0, y: 100, width: 100, height: 100 });
-        assert_eq!(placed[1].region, PixelRegion { x: 100, y: 100, width: 300, height: 100 });
+        assert_eq!(
+            placed[0].region,
+            PixelRegion {
+                x: 0,
+                y: 100,
+                width: 100,
+                height: 100
+            }
+        );
+        assert_eq!(
+            placed[1].region,
+            PixelRegion {
+                x: 100,
+                y: 100,
+                width: 300,
+                height: 100
+            }
+        );
     }
 
     #[test]

@@ -16,8 +16,10 @@ pub(crate) fn parse(input: &str) -> Result<JsonValue, String> {
     JsonParser::new(input).parse()
 }
 
-
-pub(crate) fn take(object: &mut BTreeMap<String, JsonValue>, key: &str) -> Result<JsonValue, String> {
+pub(crate) fn take(
+    object: &mut BTreeMap<String, JsonValue>,
+    key: &str,
+) -> Result<JsonValue, String> {
     object
         .remove(key)
         .ok_or_else(|| format!("missing required field '{key}'"))
@@ -34,7 +36,10 @@ pub(crate) fn reject_unknown(
     Ok(())
 }
 
-pub(crate) fn into_object(value: JsonValue, field: &str) -> Result<BTreeMap<String, JsonValue>, String> {
+pub(crate) fn into_object(
+    value: JsonValue,
+    field: &str,
+) -> Result<BTreeMap<String, JsonValue>, String> {
     match value {
         JsonValue::Object(object) => Ok(object),
         _ => Err(format!("{field} must be an object")),
@@ -91,7 +96,6 @@ pub(crate) fn quote(value: &str) -> String {
     escaped.push('"');
     escaped
 }
-
 
 struct JsonParser<'a> {
     input: &'a str,

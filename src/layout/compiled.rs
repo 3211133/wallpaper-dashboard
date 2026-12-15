@@ -2,8 +2,8 @@
 //! `render` and `update` read only this file, so a half-edited source never
 //! reaches the scheduled wallpaper task.
 
-use crate::layout::Layout;
 use crate::layout::source::{read_file_with_content, to_xml};
+use crate::layout::Layout;
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};

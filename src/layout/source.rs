@@ -1,11 +1,11 @@
 //! Reads the editable layout XML (version 2): nested `<row>` / `<column>`
 //! containers whose children share space by `weight`.
 
+use crate::data::MAX_NEWS_ITEMS;
 use crate::layout::{
     color_string, format_percent, parse_color, parse_percent, BatteryLayout, ClockLayout,
     Direction, Layout, NewsLayout, Node, NodeKind, Stack, WeekLayout,
 };
-use crate::data::MAX_NEWS_ITEMS;
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fs;
@@ -69,7 +69,11 @@ pub(crate) fn parse_source(source: &str) -> Result<Layout, String> {
         return Err(parser.failure("content after </wallpaper> is not supported"));
     }
     if root.name != "wallpaper" {
-        return Err(at(root.line, root.column, "expected <wallpaper> root element"));
+        return Err(at(
+            root.line,
+            root.column,
+            "expected <wallpaper> root element",
+        ));
     }
     reject_unknown_attributes(
         &root,
@@ -397,7 +401,10 @@ fn length_attribute(element: &XmlElement, name: &str) -> Result<u32, String> {
         return Err(at(
             attribute.line,
             attribute.column,
-            &format!("{name} must be between 0% and {}", format_percent(MAX_LENGTH)),
+            &format!(
+                "{name} must be between 0% and {}",
+                format_percent(MAX_LENGTH)
+            ),
         ));
     }
     Ok(value)
@@ -713,7 +720,6 @@ impl XmlParser {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::{parse_source, to_xml};
@@ -773,7 +779,10 @@ mod tests {
     fn normalized_xml_round_trips() {
         let layout = parse_source(BUNDLED).expect("bundled layout is valid");
         let encoded = to_xml(&layout);
-        assert_eq!(parse_source(&encoded).expect("normalized XML is valid"), layout);
+        assert_eq!(
+            parse_source(&encoded).expect("normalized XML is valid"),
+            layout
+        );
     }
 
     #[test]
@@ -806,7 +815,10 @@ mod tests {
         let cases = [
             ("<row></row>", "must contain at least one element"),
             ("<row><spacer /></column>", "expected </row>"),
-            ("<clock date-size=\"2%\" time-size=\"8%\"><spacer /></clock>", "cannot contain"),
+            (
+                "<clock date-size=\"2%\" time-size=\"8%\"><spacer /></clock>",
+                "cannot contain",
+            ),
             ("<spacer weight=\"0\" />", "weight must be an integer"),
             ("<spacer width=\"10%\" />", "unknown attribute 'width'"),
             (

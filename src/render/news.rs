@@ -70,7 +70,11 @@ pub(super) fn draw_news(
         let column_gap = padding * 3;
         let column_width = ((news_width - column_gap * (columns - 1)) / columns).max(1);
         let capacity = rows * columns as usize;
-        for (index, headline) in headlines.iter().take(news.max_items.min(capacity)).enumerate() {
+        for (index, headline) in headlines
+            .iter()
+            .take(news.max_items.min(capacity))
+            .enumerate()
+        {
             let column = (index / rows.max(1)) as i32;
             let row = (index % rows.max(1)) as i32;
             canvas.system_text(

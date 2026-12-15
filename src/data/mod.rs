@@ -270,7 +270,10 @@ mod tests {
 
     #[test]
     fn parses_calendar_json_v2_fixture() {
-        let data = parse_data(include_str!("../../examples/calendar-dashboard-data-v2.json")).unwrap();
+        let data = parse_data(include_str!(
+            "../../examples/calendar-dashboard-data-v2.json"
+        ))
+        .unwrap();
         assert!(!data.days.is_empty());
     }
 

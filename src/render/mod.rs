@@ -6,8 +6,8 @@ mod bmp;
 mod canvas;
 mod clock;
 mod news;
-mod week;
 pub mod weather_icon;
+mod week;
 
 use crate::calendar::{current_three_weeks, CalendarDate};
 use crate::clock::LocalDateTime;
@@ -53,9 +53,15 @@ pub fn render_bmp(
                 percentage_pixels(battery.font_size, height),
                 bluetooth_batteries,
             )?,
-            NodeKind::Clock(clock_layout) => {
-                clock::draw_clock(&mut canvas, region, padding, layout, clock_layout, clock, height)
-            }
+            NodeKind::Clock(clock_layout) => clock::draw_clock(
+                &mut canvas,
+                region,
+                padding,
+                layout,
+                clock_layout,
+                clock,
+                height,
+            ),
             NodeKind::Week(week) => week::draw_week(
                 &mut canvas,
                 region,

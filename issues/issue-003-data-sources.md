@@ -2,7 +2,7 @@
 
 ## 完了（2026-12-15）
 
-JSON v1/v2を描画へ渡す共通provider境界はTASK-011で実装済み。初版はローカルJSONファイルの実行ごとの再読込と、データ未指定時のプレースホルダー経路を含む。残件は予定/天気/ニュース等の接続先選定、認証・資格情報の保管、実データ取得、欠損・古いデータの表示ルール。設計は [JSON data provider v1](../docs/data-provider-v1.md) を参照。
+JSON v1/v2を描画へ渡す共通provider境界はTASK-011で実装済み。初版はローカルJSONファイルの実行ごとの再読込と、データ未指定時のプレースホルダー経路を含む。残件は予定/天気/ニュース等の接続先選定、認証・資格情報の保管、実データ取得、欠損・古いデータの表示ルール。設計は [JSON data provider v1](../docs/archive/data-provider-v1.md) を参照。
 
 天気・ニュースの取得元をOpen-MeteoとNHKニュースRSSに決定し、[TASK-012](../tasks/task-012-weather-news-daily-batch.md)で実装した。RSSはAPIキー不要。fixture単体テスト、天気16日とニュース3件のライブJSON v2生成、日次Task Schedulerの登録/即時実行、壁紙タスクへのJSON接続とWindowsの壁紙パス読み戻し一致を確認した。設計・利用範囲・失敗時保持は[バッチ設計](../docs/weather-news-refresh-v1.md)を参照。
 
@@ -14,7 +14,7 @@ JSON v1/v2を描画へ渡す共通provider境界はTASK-011で実装済み。初
 
 ## 背景
 
-現在はローカルJSON v1/v2を読み込んで描画できる。予定、タスク、PC／サーバー状態、AIエージェントの進捗や利用枠を外部から自動取得して、更新ごとにJSONを生成する仕組みはない。JSON契約は [v1](../docs/data-input-v1.md) と [カレンダーv2](../docs/calendar-data-v2.md) に定める。
+現在はローカルJSON v2を読み込んで描画できる（v1は廃止）。予定、タスク、PC／サーバー状態、AIエージェントの進捗や利用枠を外部から自動取得して、更新ごとにJSONを生成する仕組みはない。JSON契約は [v1](../docs/archive/data-input-v1.md) と [カレンダーv2](../docs/calendar-data-v2.md) に定める。
 
 ## 検討事項
 

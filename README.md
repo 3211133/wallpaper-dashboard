@@ -42,7 +42,7 @@ JSONのカレンダーサンプルを表示する場合は次を実行します�
 cargo run --release --offline -- render --data examples/calendar-dashboard-data-v2.json
 ```
 
-JSON v1の互換入力は [docs/data-input-v1.md](docs/data-input-v1.md)、カレンダー画面のJSON v2は [docs/calendar-data-v2.md](docs/calendar-data-v2.md) を参照してください。データ供給元とJSON readerの境界は [docs/data-provider-v1.md](docs/data-provider-v1.md)、天気・ニュースの日次取得は [docs/weather-news-refresh-v1.md](docs/weather-news-refresh-v1.md) を参照してください。`refresh-data` と日次タスク管理コマンドを実装済みです。東京駅の仮地点で16日分の天気とNHK RSSの見出し3件を取得し、壁紙へ反映できることを確認しました。ニュース取得にAPIキーは不要です。
+カレンダー画面のJSON v2は [docs/calendar-data-v2.md](docs/calendar-data-v2.md)、天気・ニュースの取得は [docs/weather-news-refresh-v1.md](docs/weather-news-refresh-v1.md) を参照してください。`refresh-data` と日次タスク管理コマンドを実装済みです。天気は来週分まで、ニュースはNHK RSSの見出しを最大20件取得します。ニュース取得にAPIキーは不要です。
 
 ### 天気・ニュースの日次取得
 
@@ -60,7 +60,7 @@ cargo run --release --offline -- data-schedule-status
 cargo run --release --offline -- install-schedule --data data/calendar-dashboard-data-v2.json --interval-minutes 1
 ```
 
-`update` はWindowsのデスクトップ壁紙を変更します。設定は [dashboard.ini](dashboard.ini) で編集できます。コマンドの詳細と設計上の範囲は [docs/commands.md](docs/commands.md) と [docs/design.md](docs/design.md) を参照してください。
+`update` はWindowsのデスクトップ壁紙を変更します。[dashboard.ini](dashboard.ini) は出力画像の幅と高さだけを持ちます。コマンドの詳細は [docs/commands.md](docs/commands.md) を参照してください。
 
 ## ログ
 
@@ -76,26 +76,21 @@ cargo run --release --offline -- render -debug
 
 - 次に行う作業: [tasks/README.md](tasks/README.md)
 - 後回しにする改善・機能: [issues/README.md](issues/README.md)
-- 次段階のJSON入力契約: [docs/data-input-v1.md](docs/data-input-v1.md)
 - 画像生成パイプライン設計: [docs/rendering-pipeline.md](docs/rendering-pipeline.md)
-- 実行前計画と実績レビュー: [docs/implementation-command-log.md](docs/implementation-command-log.md)
-- ToolUseの計画方法: [docs/tool-use.md](docs/tool-use.md)
+- 過去の設計メモ・作業記録: [docs/archive/](docs/archive/)
 
 ## ソース構成
 
 - `src/main.rs` — 起動処理と必須の開始・終了・失敗ログ。
-- `src/cli.rs` — CLI引数とコマンドの振り分け。
-- `src/config.rs` — 設定ファイルの作成と読込。
-- `src/data.rs` — バージョン付きJSONの構文解析と検証。
-- `src/data_provider.rs` — JSONファイル/データなしproviderと共有reader呼出。
-- `src/data_refresh.rs` — Open-Meteo/NHK RSSの応答をJSON v2へまとめる日次更新。
-- `src/rss.rs` — NHKニュースRSSから見出しを抽出する限定XML parser。
-- `src/layout_source.rs` / `src/layout_ir.rs` / `src/layout.rs` — レイアウトXMLの解析・検証、確定版の書き出し、行/列とweightによる領域計算。
-- `src/renderer.rs` — 計算済みの領域へ各部品と表示データを描画し、BMPを書き出し。
-- `src/scheduler.rs` — Windowsタスクスケジューラへの自動更新登録・照会・解除。
-- `src/wallpaper.rs` — Windows壁紙API。
+- `src/cli.rs` — CLI引数、コマンドの振り分け、`update` の変更判定。
+- `src/config.rs` — `dashboard.ini`（幅・高さ）の作成と読込。
+- `src/calendar.rs` / `src/clock.rs` — 日付計算・祝日、現在時刻。
 - `src/logging.rs` — JSONL出力、debug表示、ローテーション。
+- `src/layout/` — レイアウトの木構造と領域計算（`mod.rs`）、XMLの解析・検証（`source.rs`）、確定版の読み書き（`compiled.rs`）。
+- `src/data/` — JSON v2の検証（`mod.rs`）、JSON parser（`json.rs`）、天気・ニュース取得（`refresh.rs`）、RSS解析（`rss.rs`）。
+- `src/render/` — 描画の入口（`mod.rs`）と部品ごとの描画：`clock.rs`、`week.rs`、`news.rs`、`battery.rs`、`weather_icon.rs`。画素バッファは `canvas.rs`、BMP出力は `bmp.rs`。
+- `src/platform/` — Windows API：壁紙、タスクスケジューラ、Bluetooth電池残量、GDI文字描画。
 
 ## 現在の範囲
 
-カレンダー画面は [XMLレイアウト](layouts/calendar-dashboard.xml) を `compile-layout` で確定してから描画します。ローカルJSON v2を使い、Windows GDIのYu Gothic UIで日本語を描きます。JSON v1の旧項目パネルも互換入力として残しています。天気とNHKニュースRSSの日次取得を実装し、Task Schedulerへ06:00更新と1分ごとの壁紙反映を登録済みです。外部カレンダー連携、任意フォント選択、個別モニター指定、静的背景画像キャッシュは未実装です。
+カレンダー画面は [XMLレイアウト](layouts/calendar-dashboard.xml) を `compile-layout` で確定してから描画します。ローカルJSON v2を使い、Windows GDIのYu Gothic UIで日本語を描きます。天気とNHKニュースRSSの取得を実装し、Task Schedulerへ1時間ごとのデータ更新と1分ごとの壁紙反映を登録済みです。外部カレンダー連携、任意フォント選択、個別モニター指定、静的背景画像キャッシュは未実装です。

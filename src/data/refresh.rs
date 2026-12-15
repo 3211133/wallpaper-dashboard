@@ -1,9 +1,9 @@
 use crate::calendar::{current_three_weeks, CalendarDate};
 use crate::clock::{now_local, now_utc_timestamp};
 use crate::data::json::{self, array, into_object, number, quote, string, take, JsonValue};
+use crate::data::rss::parse_nhk_rss;
 use crate::data::{parse_data, MAX_NEWS_ITEMS};
 use crate::logging::Logger;
-use crate::data::rss::parse_nhk_rss;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::error::Error;
 use std::fs::{self, OpenOptions};
@@ -30,10 +30,22 @@ const WEATHER_ATTRIBUTION: &str =
 const NEWS_FEED_URL: &str = "https://news.web.nhk/n-data/conf/na/rss/cat0.xml";
 /// Category feeds that top up the headline list. A failure is logged and skipped.
 const SUPPLEMENTAL_NEWS_FEEDS: [(&str, &str); 4] = [
-    ("society", "https://news.web.nhk/n-data/conf/na/rss/cat1.xml"),
-    ("politics", "https://news.web.nhk/n-data/conf/na/rss/cat4.xml"),
-    ("economy", "https://news.web.nhk/n-data/conf/na/rss/cat5.xml"),
-    ("international", "https://news.web.nhk/n-data/conf/na/rss/cat6.xml"),
+    (
+        "society",
+        "https://news.web.nhk/n-data/conf/na/rss/cat1.xml",
+    ),
+    (
+        "politics",
+        "https://news.web.nhk/n-data/conf/na/rss/cat4.xml",
+    ),
+    (
+        "economy",
+        "https://news.web.nhk/n-data/conf/na/rss/cat5.xml",
+    ),
+    (
+        "international",
+        "https://news.web.nhk/n-data/conf/na/rss/cat6.xml",
+    ),
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -128,10 +140,9 @@ pub fn refresh(
     for (label, url) in SUPPLEMENTAL_NEWS_FEEDS {
         match curl_get(url).and_then(|response| Ok(parse_nhk_rss(&response)?)) {
             Ok(headlines) => category_headlines.push(headlines),
-            Err(error) => logger.info(
-                "news.fetch.skipped",
-                &format!("feed={label} error={error}"),
-            )?,
+            Err(error) => {
+                logger.info("news.fetch.skipped", &format!("feed={label} error={error}"))?
+            }
         }
     }
     let headlines = combine_headlines(&top_headlines, &category_headlines, MAX_NEWS_ITEMS);
@@ -341,13 +352,7 @@ pub fn merge_and_write(
 ) -> AppResult<RefreshReport> {
     let forecasts = parse_weather_response(weather_response)?;
     let existing = read_existing_days(output_path)?;
-    let json = build_calendar_json(
-        &forecasts,
-        headlines,
-        &existing,
-        today,
-        generated_at,
-    );
+    let json = build_calendar_json(&forecasts, headlines, &existing, today, generated_at);
     parse_data(&json).map_err(|error| format!("generated JSON v2 is invalid: {error}"))?;
     write_atomic(output_path, json.as_bytes())?;
     Ok(RefreshReport {
@@ -476,9 +481,9 @@ fn write_atomic(path: &Path, contents: &[u8]) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::{combine_headlines, merge_and_write, parse_settings, parse_weather_response};
-    use crate::data::rss::parse_nhk_rss;
     use crate::calendar::CalendarDate;
     use crate::data::parse_data;
+    use crate::data::rss::parse_nhk_rss;
     use std::fs;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -519,7 +524,11 @@ mod tests {
             "temperature_2m_min":[-0.4,-1.6,null]}}"#;
         let weather = parse_weather_response(response).unwrap();
         assert_eq!(weather.len(), 2);
-        let date = |day| CalendarDate { year: 2026, month: 12, day };
+        let date = |day| CalendarDate {
+            year: 2026,
+            month: 12,
+            day,
+        };
         assert_eq!(weather[&date(29)], "雪 4° / 0°");
         assert_eq!(weather[&date(30)], "晴れ 10° / -2°");
         assert!(!weather.contains_key(&date(31)));
@@ -586,25 +595,43 @@ mod tests {
 
     #[test]
     fn headlines_start_with_top_stories_then_alternate_categories() {
-        let owned = |values: &[&str]| values.iter().map(|value| value.to_string()).collect::<Vec<_>>();
+        let owned = |values: &[&str]| {
+            values
+                .iter()
+                .map(|value| value.to_string())
+                .collect::<Vec<_>>()
+        };
         let combined = combine_headlines(
             &owned(&["主要1", "主要2"]),
-            &[owned(&["社会1", "主要1", "社会2"]), owned(&["政治1", "政治2"])],
+            &[
+                owned(&["社会1", "主要1", "社会2"]),
+                owned(&["政治1", "政治2"]),
+            ],
             6,
         );
-        assert_eq!(combined, owned(&["主要1", "主要2", "社会1", "政治1", "政治2", "社会2"]));
+        assert_eq!(
+            combined,
+            owned(&["主要1", "主要2", "社会1", "政治1", "政治2", "社会2"])
+        );
         assert_eq!(combine_headlines(&combined, &[], 3).len(), 3);
     }
 
     #[test]
     fn past_days_keep_weather_and_the_third_week_has_none() {
         let path = temporary_path("window");
-        let date = |month, day| CalendarDate { year: 2026, month, day };
+        let date = |month, day| CalendarDate {
+            year: 2026,
+            month,
+            day,
+        };
         let weather = |days: &[&str]| {
             let count = days.len();
             format!(
                 r#"{{"daily":{{"time":[{}],"weather_code":[{}],"temperature_2m_max":[{}],"temperature_2m_min":[{}]}}}}"#,
-                days.iter().map(|day| format!("\"{day}\"")).collect::<Vec<_>>().join(","),
+                days.iter()
+                    .map(|day| format!("\"{day}\""))
+                    .collect::<Vec<_>>()
+                    .join(","),
                 vec!["0"; count].join(","),
                 vec!["10"; count].join(","),
                 vec!["2"; count].join(",")
@@ -619,8 +646,14 @@ mod tests {
             "2026-12-14T00:00:00Z",
         )
         .unwrap();
-        merge_and_write(&weather(&["2026-12-16"]), &news, &path, date(12, 16), "2026-12-16T00:00:00Z")
-            .unwrap();
+        merge_and_write(
+            &weather(&["2026-12-16"]),
+            &news,
+            &path,
+            date(12, 16),
+            "2026-12-16T00:00:00Z",
+        )
+        .unwrap();
         let calendar = parse_data(&fs::read_to_string(&path).unwrap()).unwrap();
         let weather_on = |target| {
             calendar
@@ -632,7 +665,11 @@ mod tests {
         assert_eq!(calendar.days[0].date, date(12, 13), "weeks start on Sunday");
         assert_eq!(weather_on(date(12, 14)).as_deref(), Some("晴れ 10° / 2°"));
         assert_eq!(weather_on(date(12, 16)).as_deref(), Some("晴れ 10° / 2°"));
-        assert_eq!(weather_on(date(12, 27)), None, "third week shows no forecast");
+        assert_eq!(
+            weather_on(date(12, 27)),
+            None,
+            "third week shows no forecast"
+        );
         fs::remove_file(path).unwrap();
     }
 

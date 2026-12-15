@@ -96,8 +96,12 @@ pub fn install_data_refresh(
 }
 
 pub fn remove() -> AppResult<()> {
-    run_schtasks(&WALLPAPER_TASK, "remove", &["/Delete", "/TN", WALLPAPER_TASK.name, "/F"])
-        .map(|_| ())
+    run_schtasks(
+        &WALLPAPER_TASK,
+        "remove",
+        &["/Delete", "/TN", WALLPAPER_TASK.name, "/F"],
+    )
+    .map(|_| ())
 }
 
 pub fn status() -> AppResult<String> {
@@ -105,7 +109,12 @@ pub fn status() -> AppResult<String> {
 }
 
 pub fn remove_data_refresh() -> AppResult<()> {
-    run_schtasks(&DATA_TASK, "remove", &["/Delete", "/TN", DATA_TASK.name, "/F"]).map(|_| ())
+    run_schtasks(
+        &DATA_TASK,
+        "remove",
+        &["/Delete", "/TN", DATA_TASK.name, "/F"],
+    )
+    .map(|_| ())
 }
 
 pub fn data_refresh_status() -> AppResult<String> {
@@ -113,7 +122,11 @@ pub fn data_refresh_status() -> AppResult<String> {
 }
 
 fn query(task: &TaskKind) -> AppResult<String> {
-    let output = run_schtasks(task, "query", &["/Query", "/TN", task.name, "/V", "/FO", "LIST"])?;
+    let output = run_schtasks(
+        task,
+        "query",
+        &["/Query", "/TN", task.name, "/V", "/FO", "LIST"],
+    )?;
     Ok(format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
@@ -127,14 +140,23 @@ fn register(task: &TaskKind, paths: &[&Path], trigger: Trigger) -> AppResult<()>
     let working_directory = std::env::current_dir()?;
     let wrapper = working_directory.join("tools").join(task.wrapper);
     if !wrapper.is_file() {
-        return Err(format!("{} wrapper was not found: {}", task.label, wrapper.display()).into());
+        return Err(format!(
+            "{} wrapper was not found: {}",
+            task.label,
+            wrapper.display()
+        )
+        .into());
     }
     let windows_directory = std::env::var_os("WINDIR").ok_or("WINDIR is not available")?;
     let script_host = PathBuf::from(windows_directory)
         .join("System32")
         .join("wscript.exe");
     if !script_host.is_file() {
-        return Err(format!("Windows Script Host was not found: {}", script_host.display()).into());
+        return Err(format!(
+            "Windows Script Host was not found: {}",
+            script_host.display()
+        )
+        .into());
     }
 
     let mut arguments = vec![
@@ -142,7 +164,11 @@ fn register(task: &TaskKind, paths: &[&Path], trigger: Trigger) -> AppResult<()>
         quoted(&std::env::current_exe()?),
         quoted(&working_directory),
     ];
-    arguments.extend(paths.iter().map(|path| quoted(&working_directory.join(path))));
+    arguments.extend(
+        paths
+            .iter()
+            .map(|path| quoted(&working_directory.join(path))),
+    );
     let xml = task_xml(
         task,
         &trigger,

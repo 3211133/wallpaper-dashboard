@@ -4,7 +4,7 @@
 - 優先度: P1
 - 関連Issue: [ISSUE-005](../issues/issue-005-layout.md)、[ISSUE-004](../issues/issue-004-japanese-text.md)、[ISSUE-003](../issues/issue-003-data-sources.md)
 - 設計: [画像生成パイプライン](../docs/rendering-pipeline.md)
-- 詳細設計: [レイアウト v1](../docs/calendar-layout-v1.md)、[データ v2](../docs/calendar-data-v2.md)
+- 詳細設計: [レイアウト v1](../docs/archive/calendar-layout-v1.md)、[データ v2](../docs/calendar-data-v2.md)
 - 画面ラフ: [プレゼンテーション1.png](../プレゼンテーション1.png)
 - 着手条件: 時計更新の確認と定期実行のフォーカス問題を解消した後
 

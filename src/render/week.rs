@@ -36,11 +36,7 @@ pub(super) fn draw_week(
     let stale = is_current_week && calendar.is_some_and(|snapshot| snapshot.stale);
     let mut title = format!(
         "{}  {:02}/{:02}〜{:02}/{:02}",
-        week_names[week_index],
-        first_date.month,
-        first_date.day,
-        last_date.month,
-        last_date.day
+        week_names[week_index], first_date.month, first_date.day, last_date.month, last_date.day
     );
     if stale {
         title.push_str("　・データが古い");
@@ -59,7 +55,8 @@ pub(super) fn draw_week(
     for column in 0..7 {
         let date = dates[week_index * 7 + column];
         let x = week_region.x + column as i32 * (column_width + column_gap);
-        let day = calendar.and_then(|snapshot| snapshot.days.iter().find(|entry| entry.date == date));
+        let day =
+            calendar.and_then(|snapshot| snapshot.days.iter().find(|entry| entry.date == date));
         let is_today = date == today;
         let cell_color = if is_today {
             [39, 62, 69]
@@ -74,7 +71,11 @@ pub(super) fn draw_week(
             cell_y,
             column_width,
             if is_today { 3 } else { 1 },
-            if is_today { layout.accent } else { layout.muted },
+            if is_today {
+                layout.accent
+            } else {
+                layout.muted
+            },
         );
 
         let text_x = x + padding;
@@ -93,19 +94,39 @@ pub(super) fn draw_week(
         let fade = |color: [u8; 3]| -> [u8; 3] {
             if date < today {
                 std::array::from_fn(|channel| {
-                    ((u16::from(color[channel]) * 11 + u16::from(cell_color[channel]) * 9) / 20) as u8
+                    ((u16::from(color[channel]) * 11 + u16::from(cell_color[channel]) * 9) / 20)
+                        as u8
                 })
             } else {
                 color
             }
         };
-        let day_label = format!("{:02}/{:02}（{}）", date.month, date.day, date.weekday_label());
+        let day_label = format!(
+            "{:02}/{:02}（{}）",
+            date.month,
+            date.day,
+            date.weekday_label()
+        );
         draw_calendar_line(
-            canvas, text_x, &mut text_y, text_width, text_bottom, date_font, fade(day_color), &day_label,
+            canvas,
+            text_x,
+            &mut text_y,
+            text_width,
+            text_bottom,
+            date_font,
+            fade(day_color),
+            &day_label,
         )?;
         if let Some(name) = holiday {
             draw_calendar_line(
-                canvas, text_x, &mut text_y, text_width, text_bottom, info_font, fade(layout.holiday), name,
+                canvas,
+                text_x,
+                &mut text_y,
+                text_width,
+                text_bottom,
+                info_font,
+                fade(layout.holiday),
+                name,
             )?;
         }
 
@@ -127,7 +148,16 @@ pub(super) fn draw_week(
         }
 
         let mut line = |canvas: &mut Canvas, font: i32, color: [u8; 3], text: &str| {
-            draw_calendar_line(canvas, text_x, &mut text_y, text_width, text_bottom, font, color, text)
+            draw_calendar_line(
+                canvas,
+                text_x,
+                &mut text_y,
+                text_width,
+                text_bottom,
+                font,
+                color,
+                text,
+            )
         };
         let max_events = usize::from(week.max_events);
         match day {
@@ -137,7 +167,12 @@ pub(super) fn draw_week(
                 }
                 let hidden_count = entry.events.len().saturating_sub(max_events);
                 if hidden_count > 0 {
-                    line(canvas, info_font, layout.muted, &format!("ほか{hidden_count}件"))?;
+                    line(
+                        canvas,
+                        info_font,
+                        layout.muted,
+                        &format!("ほか{hidden_count}件"),
+                    )?;
                 }
             }
             _ => line(canvas, info_font, layout.muted, "予定なし")?,

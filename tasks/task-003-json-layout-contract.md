@@ -24,4 +24,4 @@
 
 ## 結果
 
-スキーマとサンプルを [docs/data-input-v1.md](../docs/data-input-v1.md) と [examples/dashboard-data-v1.json](../examples/dashboard-data-v1.json) に定義した。実際のJSON読込・描画は [TASK-004](task-004-json-input-reader.md) に切り出した。
+スキーマとサンプルを [docs/data-input-v1.md](../docs/archive/data-input-v1.md) と [examples/dashboard-data-v1.json](../docs/archive/data-input-v1.md) に定義した。実際のJSON読込・描画は [TASK-004](task-004-json-input-reader.md) に切り出した。

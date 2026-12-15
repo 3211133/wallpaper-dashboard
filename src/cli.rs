@@ -1,13 +1,13 @@
 use crate::clock::{now_local, LocalDateTime};
 use crate::config::{initialize, read_config, Config};
-use crate::data::{self, CalendarSnapshot};
 use crate::data::refresh;
+use crate::data::{self, CalendarSnapshot};
 use crate::layout::compiled;
 use crate::layout::source;
 use crate::logging::Logger;
-use crate::render::render_bmp;
 use crate::platform::scheduler;
 use crate::platform::wallpaper::{current_wallpaper_path, set_wallpaper};
+use crate::render::render_bmp;
 use std::env;
 use std::error::Error;
 use std::fs;
@@ -282,7 +282,11 @@ fn update_fingerprint(inputs: &RenderInputs) -> String {
         &inputs.bluetooth_batteries.len().to_le_bytes(),
     );
     for battery in &inputs.bluetooth_batteries {
-        hash_field(&mut hash, b"bluetooth-battery-name", battery.name.as_bytes());
+        hash_field(
+            &mut hash,
+            b"bluetooth-battery-name",
+            battery.name.as_bytes(),
+        );
         hash_field(&mut hash, b"bluetooth-battery-percent", &[battery.percent]);
     }
 
@@ -703,10 +707,10 @@ fn print_help() {
 #[cfg(test)]
 mod bluetooth_battery_fingerprint_tests {
     use super::{update_fingerprint, RenderInputs};
-    use crate::platform::bluetooth_battery::BluetoothBattery;
     use crate::clock::LocalDateTime;
     use crate::config::read_config;
     use crate::layout::compiled;
+    use crate::platform::bluetooth_battery::BluetoothBattery;
     use std::path::Path;
 
     fn inputs(device_name: &str, percent: u8) -> RenderInputs {

@@ -197,8 +197,14 @@ mod tests {
         assert_eq!(weeks[0], date(2026, 12, 13));
         assert!(weeks[0].is_sunday());
         assert!(weeks[6].is_saturday());
-        assert_eq!(current_three_weeks(date(2026, 12, 13))[0], date(2026, 12, 13));
-        assert_eq!(current_three_weeks(date(2026, 12, 19))[0], date(2026, 12, 13));
+        assert_eq!(
+            current_three_weeks(date(2026, 12, 13))[0],
+            date(2026, 12, 13)
+        );
+        assert_eq!(
+            current_three_weeks(date(2026, 12, 19))[0],
+            date(2026, 12, 13)
+        );
     }
 
     #[test]
@@ -217,7 +223,11 @@ mod tests {
             ((11, 23), "勤労感謝の日"),
         ];
         for ((month, day), name) in cases {
-            assert_eq!(date(2026, month, day).holiday_name(), Some(name), "{month}/{day}");
+            assert_eq!(
+                date(2026, month, day).holiday_name(),
+                Some(name),
+                "{month}/{day}"
+            );
         }
         assert_eq!(date(2026, 12, 16).holiday_name(), None);
         assert_eq!(date(2026, 5, 7).holiday_name(), None);

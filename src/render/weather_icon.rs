@@ -45,9 +45,19 @@ const FOG: [u8; 3] = [170, 182, 198];
 
 #[derive(Debug, Clone, Copy)]
 enum Shape {
-    Circle { x: f32, y: f32, r: f32 },
+    Circle {
+        x: f32,
+        y: f32,
+        r: f32,
+    },
     /// A thick line with round ends.
-    Capsule { x0: f32, y0: f32, x1: f32, y1: f32, r: f32 },
+    Capsule {
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        r: f32,
+    },
     /// Convex polygon given clockwise or counter-clockwise.
     Triangle([(f32, f32); 3]),
 }
@@ -99,7 +109,13 @@ fn cloud(dx: f32, dy: f32, scale: f32) -> Vec<Shape> {
         circle(0.32, 0.58, 0.17),
         circle(0.53, 0.47, 0.22),
         circle(0.73, 0.59, 0.15),
-        Shape::Capsule { x0, y0, x1, y1, r: 0.12 * scale },
+        Shape::Capsule {
+            x0,
+            y0,
+            x1,
+            y1,
+            r: 0.12 * scale,
+        },
     ]
 }
 
@@ -118,10 +134,17 @@ fn sun(cx: f32, cy: f32, radius: f32) -> Vec<Layer> {
         })
         .collect();
     vec![
-        Layer { color: SUN, shapes: rays },
         Layer {
             color: SUN,
-            shapes: vec![Shape::Circle { x: cx, y: cy, r: radius }],
+            shapes: rays,
+        },
+        Layer {
+            color: SUN,
+            shapes: vec![Shape::Circle {
+                x: cx,
+                y: cy,
+                r: radius,
+            }],
         },
     ]
 }
@@ -146,10 +169,16 @@ fn layers(icon: WeatherIcon) -> Vec<Layer> {
     let high_cloud = || cloud(0.0, -0.12, 1.0);
     match icon {
         WeatherIcon::Sun => sun(0.5, 0.5, 0.22),
-        WeatherIcon::Cloud => vec![Layer { color: CLOUD, shapes: cloud(0.0, 0.0, 1.0) }],
+        WeatherIcon::Cloud => vec![Layer {
+            color: CLOUD,
+            shapes: cloud(0.0, 0.0, 1.0),
+        }],
         WeatherIcon::PartlyCloudy => {
             let mut layers = sun(0.36, 0.36, 0.15);
-            layers.push(Layer { color: CLOUD, shapes: cloud(0.12, 0.14, 0.88) });
+            layers.push(Layer {
+                color: CLOUD,
+                shapes: cloud(0.12, 0.14, 0.88),
+            });
             layers
         }
         WeatherIcon::Fog => vec![Layer {
@@ -159,36 +188,67 @@ fn layers(icon: WeatherIcon) -> Vec<Layer> {
                 .enumerate()
                 .map(|(index, &y)| {
                     let inset = if index == 1 { 0.08 } else { 0.16 };
-                    Shape::Capsule { x0: inset, y0: y, x1: 1.0 - inset, y1: y, r: 0.055 }
+                    Shape::Capsule {
+                        x0: inset,
+                        y0: y,
+                        x1: 1.0 - inset,
+                        y1: y,
+                        r: 0.055,
+                    }
                 })
                 .collect(),
         }],
         WeatherIcon::Drizzle => vec![
-            Layer { color: CLOUD, shapes: high_cloud() },
-            drops(&[(0.36, 0.76), (0.56, 0.76), (0.46, 0.88), (0.66, 0.88)], 0.03, 0.035),
+            Layer {
+                color: CLOUD,
+                shapes: high_cloud(),
+            },
+            drops(
+                &[(0.36, 0.76), (0.56, 0.76), (0.46, 0.88), (0.66, 0.88)],
+                0.03,
+                0.035,
+            ),
         ],
         WeatherIcon::Rain => vec![
-            Layer { color: CLOUD, shapes: high_cloud() },
+            Layer {
+                color: CLOUD,
+                shapes: high_cloud(),
+            },
             drops(&[(0.38, 0.72), (0.56, 0.72), (0.74, 0.72)], 0.18, 0.04),
         ],
         WeatherIcon::Showers => {
             let mut layers = sun(0.34, 0.28, 0.13);
-            layers.push(Layer { color: CLOUD, shapes: cloud(0.1, -0.04, 0.88) });
+            layers.push(Layer {
+                color: CLOUD,
+                shapes: cloud(0.1, -0.04, 0.88),
+            });
             layers.push(drops(&[(0.44, 0.74), (0.64, 0.74)], 0.16, 0.04));
             layers
         }
         WeatherIcon::Snow => vec![
-            Layer { color: CLOUD, shapes: high_cloud() },
+            Layer {
+                color: CLOUD,
+                shapes: high_cloud(),
+            },
             Layer {
                 color: SNOW,
-                shapes: [(0.34, 0.76), (0.54, 0.76), (0.74, 0.76), (0.44, 0.9), (0.64, 0.9)]
-                    .iter()
-                    .map(|&(x, y)| Shape::Circle { x, y, r: 0.05 })
-                    .collect(),
+                shapes: [
+                    (0.34, 0.76),
+                    (0.54, 0.76),
+                    (0.74, 0.76),
+                    (0.44, 0.9),
+                    (0.64, 0.9),
+                ]
+                .iter()
+                .map(|&(x, y)| Shape::Circle { x, y, r: 0.05 })
+                .collect(),
             },
         ],
         WeatherIcon::Thunder => vec![
-            Layer { color: DARK_CLOUD, shapes: high_cloud() },
+            Layer {
+                color: DARK_CLOUD,
+                shapes: high_cloud(),
+            },
             Layer {
                 color: SUN,
                 shapes: vec![
@@ -223,8 +283,10 @@ pub fn draw(
                 let mut covered = 0;
                 for sample_y in 0..SAMPLES {
                     for sample_x in 0..SAMPLES {
-                        let px = ((column - x) as f32 + (sample_x as f32 + 0.5) / SAMPLES as f32) / scale;
-                        let py = ((row - y) as f32 + (sample_y as f32 + 0.5) / SAMPLES as f32) / scale;
+                        let px = ((column - x) as f32 + (sample_x as f32 + 0.5) / SAMPLES as f32)
+                            / scale;
+                        let py =
+                            ((row - y) as f32 + (sample_y as f32 + 0.5) / SAMPLES as f32) / scale;
                         if layer.shapes.iter().any(|shape| shape.contains(px, py)) {
                             covered += 1;
                         }
@@ -238,7 +300,8 @@ pub fn draw(
                 for channel in 0..3 {
                     let base = u32::from(pixels[offset + channel]);
                     let color = u32::from(layer.color[channel]);
-                    pixels[offset + channel] = ((color * alpha + base * (total - alpha)) / total) as u8;
+                    pixels[offset + channel] =
+                        ((color * alpha + base * (total - alpha)) / total) as u8;
                 }
             }
         }
@@ -251,11 +314,17 @@ mod tests {
 
     #[test]
     fn labels_map_to_icons_with_longest_match_first() {
-        assert_eq!(icon_for_weather("晴れ時々くもり 9° / 5°"), Some(WeatherIcon::PartlyCloudy));
+        assert_eq!(
+            icon_for_weather("晴れ時々くもり 9° / 5°"),
+            Some(WeatherIcon::PartlyCloudy)
+        );
         assert_eq!(icon_for_weather("晴れ 9° / 5°"), Some(WeatherIcon::Sun));
         assert_eq!(icon_for_weather("霧雨 9° / 4°"), Some(WeatherIcon::Drizzle));
         assert_eq!(icon_for_weather("霧 9° / 4°"), Some(WeatherIcon::Fog));
-        assert_eq!(icon_for_weather("にわか雨 7° / 5°"), Some(WeatherIcon::Showers));
+        assert_eq!(
+            icon_for_weather("にわか雨 7° / 5°"),
+            Some(WeatherIcon::Showers)
+        );
         assert_eq!(icon_for_weather("天気不明 7° / 5°"), None);
     }
 
@@ -275,8 +344,14 @@ mod tests {
             let mut pixels = vec![0u8; 40 * 40 * 3];
             draw(&mut pixels, 40, 40, 10, 10, 20, icon);
             let painted = |x: usize, y: usize| pixels[(y * 40 + x) * 3..][..3] != [0, 0, 0];
-            assert!((10..30).any(|y| (10..30).any(|x| painted(x, y))), "{icon:?} drew nothing");
-            assert!((0..40).all(|x| !painted(x, 5) && !painted(x, 35)), "{icon:?} leaked");
+            assert!(
+                (10..30).any(|y| (10..30).any(|x| painted(x, y))),
+                "{icon:?} drew nothing"
+            );
+            assert!(
+                (0..40).all(|x| !painted(x, 5) && !painted(x, 35)),
+                "{icon:?} leaked"
+            );
         }
     }
 }

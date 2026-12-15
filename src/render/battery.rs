@@ -116,10 +116,7 @@ fn battery_fill_color(percent: u8, healthy_color: [u8; 3]) -> [u8; 3] {
     }
 }
 
-fn battery_header_lines(
-    batteries: &[BluetoothBattery],
-    rows_that_fit: usize,
-) -> Vec<String> {
+fn battery_header_lines(batteries: &[BluetoothBattery], rows_that_fit: usize) -> Vec<String> {
     if batteries.is_empty() || rows_that_fit == 0 {
         return Vec::new();
     }
@@ -153,11 +150,11 @@ fn battery_header_lines(
 #[cfg(test)]
 mod tests {
     use super::{battery_fill_color, battery_header_lines};
-    use crate::render::render_bmp;
-    use crate::platform::bluetooth_battery::BluetoothBattery;
     use crate::clock::now_local;
     use crate::config::read_config;
     use crate::layout::compiled;
+    use crate::platform::bluetooth_battery::BluetoothBattery;
+    use crate::render::render_bmp;
     use std::env;
     use std::path::{Path, PathBuf};
 

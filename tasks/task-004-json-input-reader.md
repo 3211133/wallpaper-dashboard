@@ -9,7 +9,7 @@
 
 ## 作業
 
-1. `docs/data-input-v1.md` のスキーマに基づくJSON読込・検証を実装する。
+1. `docs/archive/data-input-v1.md` のスキーマに基づくJSON読込・検証を実装する。
 2. CLIの `--data <path>` と既定パスをコマンド仕様に追加する。
 3. サンプルJSONの複数項目をBMPに描画する。
 4. `unknown`, `error`, `stale` の表示と入力欠損時のエラーを定める。
