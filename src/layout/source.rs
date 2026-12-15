@@ -4,7 +4,8 @@
 use crate::data::MAX_NEWS_ITEMS;
 use crate::layout::{
     color_string, format_percent, parse_color, parse_percent, BatteryLayout, ClockLayout,
-    ClockStyle, Direction, Layout, NewsLayout, Node, NodeKind, Stack, WeekLayout,
+    ClockStyle, Direction, Layout, NewsLayout, Node, NodeKind, SkyLayout, Stack, SystemLayout,
+    WeekLayout,
 };
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -204,6 +205,30 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
             reject_unknown_attributes(element, &["weight"])?;
             NodeKind::Spacer
         }
+        "system" => {
+            reject_unknown_attributes(element, &["weight", "font-size"])?;
+            NodeKind::System(SystemLayout {
+                font_size: font_attribute(element, "font-size")?,
+            })
+        }
+        "sky" => {
+            reject_unknown_attributes(element, &["weight", "title", "font-size"])?;
+            let title = required(element, "title")?;
+            if title.value.trim().is_empty()
+                || title.value.chars().count() > 40
+                || title.value.chars().any(char::is_control)
+            {
+                return Err(at(
+                    title.line,
+                    title.column,
+                    "sky title must contain 1 to 40 printable characters",
+                ));
+            }
+            NodeKind::Sky(SkyLayout {
+                title: title.value.clone(),
+                font_size: font_attribute(element, "font-size")?,
+            })
+        }
         "battery" => {
             reject_unknown_attributes(element, &["weight", "font-size"])?;
             NodeKind::Battery(BatteryLayout {
@@ -343,6 +368,14 @@ fn write_node(output: &mut String, node: &Node, depth: usize) {
             format_percent(week.detail_size),
             week.max_events
         ),
+        NodeKind::Sky(sky) => format!(
+            "title=\"{}\" font-size=\"{}\"",
+            escape_attribute(&sky.title),
+            format_percent(sky.font_size)
+        ),
+        NodeKind::System(system) => {
+            format!("font-size=\"{}\"", format_percent(system.font_size))
+        }
         NodeKind::News(news) => format!(
             "title=\"{}\" font-size=\"{}\" max-items=\"{}\" columns=\"{}\"",
             escape_attribute(&news.title),

@@ -21,7 +21,7 @@ const DEFAULT_LAYOUT_SOURCE: &str = "layouts/calendar-dashboard.xml";
 const DEFAULT_LAYOUT_IR: &str = "layouts/calendar-dashboard.compiled.xml";
 const DEFAULT_INTERVAL_MINUTES: u32 = 1;
 // Bump this when the same render model can produce different pixels.
-const RENDERER_FORMAT_VERSION: &str = "18";
+const RENDERER_FORMAT_VERSION: &str = "19";
 const UPDATE_STATE_FORMAT: &str = "v3";
 
 struct Options {
@@ -35,6 +35,7 @@ struct RenderInputs {
     config: Config,
     data: Option<CalendarSnapshot>,
     bluetooth_batteries: Vec<crate::platform::bluetooth_battery::BluetoothBattery>,
+    system_stats: crate::platform::system_stats::SystemStats,
     clock: LocalDateTime,
     layout: crate::layout::Layout,
     layout_fingerprint: String,
@@ -294,6 +295,20 @@ fn update_fingerprint(inputs: &RenderInputs) -> String {
             battery.kind.key().as_bytes(),
         );
     }
+
+    let stats = inputs.system_stats;
+    hash_field(&mut hash, b"system-cpu", &[stats.cpu_percent]);
+    hash_field(&mut hash, b"system-memory", &[stats.memory_percent]);
+    hash_field(
+        &mut hash,
+        b"system-disk-free-gib",
+        &(stats.disk_free_bytes >> 30).to_le_bytes(),
+    );
+    hash_field(
+        &mut hash,
+        b"system-uptime-minutes",
+        &(stats.uptime_seconds / 60).to_le_bytes(),
+    );
 
     match inputs.data.as_ref() {
         Some(calendar) => {
@@ -619,10 +634,22 @@ fn read_render_inputs(
                 .join(",")
         ),
     )?;
+    let system_stats = crate::platform::system_stats::read_system_stats();
+    logger.debug(
+        "system.stats.read.completed",
+        &format!(
+            "cpu={}% memory={}% disk_free={} uptime={}s",
+            system_stats.cpu_percent,
+            system_stats.memory_percent,
+            system_stats.disk_free_bytes,
+            system_stats.uptime_seconds
+        ),
+    )?;
     Ok(RenderInputs {
         config,
         data,
         bluetooth_batteries,
+        system_stats,
         clock: now_local(),
         layout,
         layout_fingerprint,
@@ -641,6 +668,7 @@ fn render_loaded_inputs(
         inputs.data.as_ref(),
         inputs.clock,
         &inputs.bluetooth_batteries,
+        inputs.system_stats,
         &inputs.layout,
         output_path,
     )?;
@@ -741,6 +769,7 @@ mod bluetooth_battery_fingerprint_tests {
                 percent,
                 kind: crate::devices::DeviceKind::Headphones,
             }],
+            system_stats: Default::default(),
             clock: LocalDateTime {
                 year: 2026,
                 month: 12,

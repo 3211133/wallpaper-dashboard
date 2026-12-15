@@ -5,8 +5,9 @@
   - weight="n" shares the parent's space by ratio (default 1).
     Example: weights 1, 2, 1, 2 give heights of 1/6, 2/6, 1/6, 2/6.
   - gap / padding / *-size are percentages of the canvas height.
-  - Components: battery, clock, week (offset 0 = this week, 1 = next,
-    2 = the week after), news, spacer (empty space).
+  - Components: system (PC load), battery, clock, week (offset 0 = this
+    week, 1 = next, 2 = the week after), news, sky (today's rain chance,
+    sunrise, sunset and moon), spacer (empty space).
 -->
 <wallpaper
     version="2"
@@ -23,7 +24,8 @@
     left goes to the space between the calendar and the news.
   -->
   <row weight="161" gap="1.00%">
-    <battery weight="3" font-size="2.00%" />
+    <system weight="2" font-size="2.00%" />
+    <battery weight="1" font-size="2.00%" />
     <clock weight="1" style="pixel" date-size="2.40%" time-size="8.50%" />
   </row>
   <week weight="259" offset="0" date-size="2.00%" detail-size="1.60%" />
@@ -32,5 +34,8 @@
     <week offset="2" date-size="1.60%" detail-size="1.20%" />
   </row>
   <spacer weight="56" />
-  <news weight="348" title="ニュース" font-size="1.80%" max-items="20" columns="2" />
+  <row weight="348" gap="1.00%">
+    <news weight="5" title="ニュース" font-size="1.80%" max-items="20" columns="2" />
+    <sky weight="2" title="今日の空" font-size="1.80%" />
+  </row>
 </wallpaper>

@@ -7,6 +7,7 @@ type AppResult<T> = Result<T, Box<dyn Error>>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextAlign {
     Left,
+    Center,
     Right,
 }
 
@@ -279,6 +280,7 @@ pub fn draw_text(
         const DT_SINGLELINE: u32 = 0x0020;
         const DT_END_ELLIPSIS: u32 = 0x8000;
         const DT_NOPREFIX: u32 = 0x0800;
+        const DT_CENTER: u32 = 0x0001;
         const DT_RIGHT: u32 = 0x0002;
         let drawn = DrawTextW(
             dc.0,
@@ -290,6 +292,7 @@ pub fn draw_text(
                 | DT_NOPREFIX
                 | match style.align {
                     TextAlign::Left => 0,
+                    TextAlign::Center => DT_CENTER,
                     TextAlign::Right => DT_RIGHT,
                 },
         );

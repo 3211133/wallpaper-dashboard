@@ -7,6 +7,8 @@ mod clock;
 mod device_icon;
 mod news;
 mod output;
+mod sky;
+mod system;
 mod vector;
 pub mod weather_icon;
 mod week;
@@ -27,6 +29,7 @@ pub fn render_bmp(
     calendar: Option<&CalendarSnapshot>,
     clock: LocalDateTime,
     bluetooth_batteries: &[crate::platform::bluetooth_battery::BluetoothBattery],
+    system_stats: crate::platform::system_stats::SystemStats,
     layout: &Layout,
     path: &Path,
 ) -> AppResult<()> {
@@ -75,6 +78,24 @@ pub fn render_bmp(
             NodeKind::News(news) => {
                 news::draw_news(&mut canvas, region, padding, layout, news, calendar, height)?
             }
+            NodeKind::Sky(sky_layout) => sky::draw_sky(
+                &mut canvas,
+                region,
+                padding,
+                layout,
+                sky_layout,
+                calendar,
+                clock,
+                height,
+            )?,
+            NodeKind::System(system_layout) => system::draw_system(
+                &mut canvas,
+                region,
+                padding,
+                layout,
+                percentage_pixels(system_layout.font_size, height),
+                system_stats,
+            )?,
             NodeKind::Stack(_) | NodeKind::Spacer => {}
         }
     }

@@ -2,7 +2,7 @@ use crate::calendar::{current_three_weeks, CalendarDate};
 use crate::clock::{now_local, now_utc_timestamp};
 use crate::data::json::{self, array, into_object, number, quote, string, take, JsonValue};
 use crate::data::rss::parse_nhk_rss;
-use crate::data::{parse_data, MAX_NEWS_ITEMS};
+use crate::data::{parse_data, DaySky, MAX_NEWS_ITEMS};
 use crate::logging::Logger;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::error::Error;
@@ -219,7 +219,9 @@ fn weather_url(settings: &DataSourceSettings) -> String {
         "https://api.open-meteo.com/v1/forecast?latitude={:.5}&longitude={:.5}&daily={}&forecast_days={FORECAST_DAYS}&timezone={}&temperature_unit=celsius",
         settings.latitude,
         settings.longitude,
-        url_encode("weather_code,temperature_2m_max,temperature_2m_min"),
+        url_encode(
+            "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"
+        ),
         url_encode(&settings.timezone),
     )
 }
@@ -294,6 +296,76 @@ pub fn parse_weather_response(input: &str) -> AppResult<HashMap<CalendarDate, St
     Ok(forecasts)
 }
 
+/// Rain chance and sunrise/sunset per date. These arrays are optional in the
+/// response; a day with any of them missing or null has no entry.
+pub fn parse_sky_response(input: &str) -> AppResult<HashMap<CalendarDate, DaySky>> {
+    let mut root = into_object(json::parse(input)?, "weather response")?;
+    let mut daily = into_object(take(&mut root, "daily")?, "daily")?;
+    let dates = array(take(&mut daily, "time")?, "daily.time")?;
+    let (Some(rains), Some(sunrises), Some(sunsets)) = (
+        daily.remove("precipitation_probability_max"),
+        daily.remove("sunrise"),
+        daily.remove("sunset"),
+    ) else {
+        return Ok(HashMap::new());
+    };
+    let rains = array(rains, "daily.precipitation_probability_max")?;
+    let sunrises = array(sunrises, "daily.sunrise")?;
+    let sunsets = array(sunsets, "daily.sunset")?;
+    if dates.len() != rains.len() || dates.len() != sunrises.len() || dates.len() != sunsets.len() {
+        return Err("Open-Meteo daily arrays have inconsistent lengths".into());
+    }
+    // "2026-12-16T06:43" -> (6, 43)
+    let clock_time = |value: &JsonValue, field: &str| -> AppResult<Option<(u8, u8)>> {
+        match value {
+            JsonValue::Null => Ok(None),
+            value => {
+                let text = string(value.clone(), field)?;
+                let time = text
+                    .split_once('T')
+                    .map(|(_, time)| time)
+                    .ok_or_else(|| format!("{field}: '{text}' is not a local date-time"))?;
+                Ok(Some(
+                    crate::data::parse_hour_minute(time)
+                        .map_err(|message| format!("{field}: {message}"))?,
+                ))
+            }
+        }
+    };
+    let mut skies = HashMap::with_capacity(dates.len());
+    for index in 0..dates.len() {
+        let date_text = string(dates[index].clone(), "daily.time[]")?;
+        let date = CalendarDate::parse(&date_text)
+            .map_err(|message| format!("Open-Meteo date: {message}"))?;
+        let (Some(sunrise), Some(sunset)) = (
+            clock_time(&sunrises[index], "daily.sunrise[]")?,
+            clock_time(&sunsets[index], "daily.sunset[]")?,
+        ) else {
+            continue;
+        };
+        let rain = match &rains[index] {
+            JsonValue::Null => None,
+            value => Some(
+                number(value.clone(), "daily.precipitation_probability_max[]")?
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|rain| (0.0..=100.0).contains(rain))
+                    .ok_or("Open-Meteo precipitation probability must be 0..100")?
+                    .round() as u8,
+            ),
+        };
+        skies.insert(
+            date,
+            DaySky {
+                rain,
+                sunrise,
+                sunset,
+            },
+        );
+    }
+    Ok(skies)
+}
+
 /// Rounds to whole degrees without printing "-0" for values like -0.4.
 fn whole_degrees(value: f64) -> i64 {
     let rounded = value.round() as i64;
@@ -351,8 +423,16 @@ pub fn merge_and_write(
     generated_at: &str,
 ) -> AppResult<RefreshReport> {
     let forecasts = parse_weather_response(weather_response)?;
+    let skies = parse_sky_response(weather_response)?;
     let existing = read_existing_days(output_path)?;
-    let json = build_calendar_json(&forecasts, headlines, &existing, today, generated_at);
+    let json = build_calendar_json(
+        &forecasts,
+        &skies,
+        headlines,
+        &existing,
+        today,
+        generated_at,
+    );
     parse_data(&json).map_err(|error| format!("generated JSON v2 is invalid: {error}"))?;
     write_atomic(output_path, json.as_bytes())?;
     Ok(RefreshReport {
@@ -365,6 +445,7 @@ pub fn merge_and_write(
 struct ExistingDay {
     events: Vec<String>,
     weather: Option<String>,
+    sky: Option<DaySky>,
 }
 
 fn read_existing_days(path: &Path) -> AppResult<HashMap<CalendarDate, ExistingDay>> {
@@ -383,6 +464,7 @@ fn read_existing_days(path: &Path) -> AppResult<HashMap<CalendarDate, ExistingDa
                 ExistingDay {
                     events: day.events,
                     weather: day.weather,
+                    sky: day.sky,
                 },
             )
         })
@@ -391,6 +473,7 @@ fn read_existing_days(path: &Path) -> AppResult<HashMap<CalendarDate, ExistingDa
 
 fn build_calendar_json(
     forecasts: &HashMap<CalendarDate, String>,
+    skies: &HashMap<CalendarDate, DaySky>,
     headlines: &[String],
     existing: &HashMap<CalendarDate, ExistingDay>,
     today: CalendarDate,
@@ -412,6 +495,15 @@ fn build_calendar_json(
             }
             .map(|text| quote(text))
             .unwrap_or_else(|| "null".to_owned());
+            let sky = if index >= WEATHER_DAYS {
+                None
+            } else if date < today {
+                previous.and_then(|day| day.sky)
+            } else {
+                skies.get(&date).copied()
+            }
+            .map(|sky| format!(",\"sky\":{}", sky.to_json()))
+            .unwrap_or_default();
             let events = previous
                 .map(|day| day.events.as_slice())
                 .unwrap_or(&[])
@@ -420,10 +512,11 @@ fn build_calendar_json(
                 .collect::<Vec<_>>()
                 .join(",");
             format!(
-                "{{\"date\":{},\"weather\":{},\"events\":[{}]}}",
+                "{{\"date\":{},\"weather\":{},\"events\":[{}]{}}}",
                 quote(&date.iso_label()),
                 weather,
-                events
+                events,
+                sky
             )
         })
         .collect::<Vec<_>>()
@@ -515,6 +608,43 @@ mod tests {
             Some("晴れ 9° / 2°")
         );
         assert_eq!(weather.len(), 2);
+    }
+
+    #[test]
+    fn sky_fields_round_trip_through_the_generated_json() {
+        let response = r#"{"daily":{"time":["2026-12-16","2026-12-17"],
+            "weather_code":[0,61],"temperature_2m_max":[9,8],"temperature_2m_min":[2,4],
+            "precipitation_probability_max":[22,null],
+            "sunrise":["2026-12-16T06:43","2026-12-17T06:44"],
+            "sunset":["2026-12-16T16:29",null]}}"#;
+        let path = temporary_path("sky");
+        let today = CalendarDate {
+            year: 2026,
+            month: 12,
+            day: 16,
+        };
+        merge_and_write(response, &[], &path, today, "2026-12-16T00:00:00Z").unwrap();
+        let data = parse_data(&fs::read_to_string(&path).unwrap()).unwrap();
+        let _ = fs::remove_file(&path);
+        let sky = |day: u8| {
+            data.days
+                .iter()
+                .find(|entry| entry.date.day == day && entry.date.month == 12)
+                .and_then(|entry| entry.sky)
+        };
+        assert_eq!(
+            sky(16),
+            Some(crate::data::DaySky {
+                rain: Some(22),
+                sunrise: (6, 43),
+                sunset: (16, 29)
+            })
+        );
+        assert_eq!(
+            sky(17),
+            None,
+            "a missing sunset leaves the day without sky data"
+        );
     }
 
     #[test]

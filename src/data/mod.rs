@@ -27,6 +27,79 @@ pub struct CalendarDay {
     pub date: CalendarDate,
     pub weather: Option<String>,
     pub events: Vec<String>,
+    pub sky: Option<DaySky>,
+}
+
+/// Rain chance and daylight for one day, from the weather forecast.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DaySky {
+    /// Highest chance of precipitation during the day, in percent.
+    pub rain: Option<u8>,
+    /// Local (hour, minute).
+    pub sunrise: (u8, u8),
+    pub sunset: (u8, u8),
+}
+
+impl DaySky {
+    pub fn to_json(self) -> String {
+        format!(
+            "{{\"rain\":{},\"sunrise\":\"{:02}:{:02}\",\"sunset\":\"{:02}:{:02}\"}}",
+            self.rain
+                .map(|rain| rain.to_string())
+                .unwrap_or_else(|| "null".to_owned()),
+            self.sunrise.0,
+            self.sunrise.1,
+            self.sunset.0,
+            self.sunset.1
+        )
+    }
+}
+
+/// Parses "HH:MM" (24-hour).
+pub(crate) fn parse_hour_minute(value: &str) -> Result<(u8, u8), String> {
+    let (hour, minute) = value
+        .split_once(':')
+        .ok_or_else(|| format!("'{value}' is not HH:MM"))?;
+    let part = |text: &str, limit: u8| {
+        if text.len() != 2 || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(format!("'{value}' is not HH:MM"));
+        }
+        let number: u8 = text
+            .parse()
+            .map_err(|_| format!("'{value}' is not HH:MM"))?;
+        if number > limit {
+            return Err(format!("'{value}' is not a valid time"));
+        }
+        Ok(number)
+    };
+    Ok((part(hour, 23)?, part(minute, 59)?))
+}
+
+fn read_sky(value: JsonValue, context: &str) -> Result<Option<DaySky>, String> {
+    if matches!(value, JsonValue::Null) {
+        return Ok(None);
+    }
+    let mut object = into_object(value, context)?;
+    reject_unknown(&object, &["rain", "sunrise", "sunset"], context)?;
+    let rain = match take(&mut object, "rain")? {
+        JsonValue::Null => None,
+        value => {
+            let rain = integer(value, &format!("{context}.rain"))?;
+            if rain > 100 {
+                return Err(format!("{context}.rain must be between 0 and 100"));
+            }
+            Some(rain as u8)
+        }
+    };
+    let time = |object: &mut BTreeMap<String, JsonValue>, key: &str| {
+        let text = string(take(object, key)?, &format!("{context}.{key}"))?;
+        parse_hour_minute(&text).map_err(|message| format!("{context}.{key}: {message}"))
+    };
+    Ok(Some(DaySky {
+        rain,
+        sunrise: time(&mut object, "sunrise")?,
+        sunset: time(&mut object, "sunset")?,
+    }))
 }
 
 /// Parses and validates a calendar JSON document (schema version 2).
@@ -99,7 +172,7 @@ fn read_calendar_data(
     for (index, raw_day) in raw_days.into_iter().enumerate() {
         let context = format!("days[{index}]");
         let mut object = into_object(raw_day, &context)?;
-        reject_unknown(&object, &["date", "weather", "events"], &context)?;
+        reject_unknown(&object, &["date", "weather", "events", "sky"], &context)?;
 
         let date_text = bounded_text(take(&mut object, "date")?, "date", 10)?;
         let date = CalendarDate::parse(&date_text)
@@ -124,10 +197,15 @@ fn read_calendar_data(
                     .map(normalize_display_text)
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let sky = match object.remove("sky") {
+            Some(value) => read_sky(value, &format!("{context}.sky"))?,
+            None => None,
+        };
         days.push(CalendarDay {
             date,
             weather,
             events,
+            sky,
         });
     }
     days.sort_by_key(|day| day.date);

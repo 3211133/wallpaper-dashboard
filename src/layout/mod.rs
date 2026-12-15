@@ -49,6 +49,21 @@ pub enum NodeKind {
     Clock(ClockLayout),
     Week(WeekLayout),
     News(NewsLayout),
+    Sky(SkyLayout),
+    System(SystemLayout),
+}
+
+/// Today's rain chance, sunrise and sunset, and the moon.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkyLayout {
+    pub title: String,
+    pub font_size: u32,
+}
+
+/// This PC: CPU, memory, system drive and uptime.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SystemLayout {
+    pub font_size: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -221,6 +236,8 @@ impl NodeKind {
             NodeKind::Clock(_) => "clock",
             NodeKind::Week(_) => "week",
             NodeKind::News(_) => "news",
+            NodeKind::Sky(_) => "sky",
+            NodeKind::System(_) => "system",
         }
     }
 }

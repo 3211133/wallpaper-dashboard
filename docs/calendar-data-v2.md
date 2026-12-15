@@ -37,6 +37,7 @@ JSONはUTF-8で最大1 MiB。`generated_at` はタイムゾーン付きRFC 3339�
 | `days[].date` | string | 必須。実在する日付の `YYYY-MM-DD`。1〜9999年。重複不可。 |
 | `days[].weather` | string または null | 必須。文字列は最大120文字。単位や記法は表示元に任せる。 |
 | `days[].events` | string array | 必須。0〜5件、各最大180文字。 |
+| `days[].sky` | object または null | 任意。`{"rain": 0〜100 または null, "sunrise": "HH:MM", "sunset": "HH:MM"}`。降水確率（その日の最大）と日の出・日の入り。`refresh-data` がOpen-Meteoから今週・来週分を入れ、過ぎた日は前の値を残す。`sky` 部品が当日の値を使う。 |
 | `news` | string array | 必須。0〜20件、各最大220文字。見出し本文だけを持つ。 |
 | `weather_attribution` | string または null | 任意。最大120文字。値があればニュース領域の下端へ帰属表示する。 |
 
