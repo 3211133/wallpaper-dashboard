@@ -9,5 +9,5 @@
     <week weight="1" offset="1" title-size="1.40%" date-size="1.10%" detail-size="0.90%" max-events="1" />
     <week weight="1" offset="2" title-size="1.40%" date-size="1.10%" detail-size="0.90%" max-events="1" />
   </row>
-  <news weight="2" title="ニュース" font-size="1.60%" max-items="3" />
+  <news weight="2" title="ニュース" font-size="1.60%" max-items="20" columns="2" />
 </wallpaper>

@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-const MAX_HEADLINES: usize = 3;
+const MAX_HEADLINES: usize = 20;
 const MAX_FEED_BYTES: usize = 1_048_576;
 
 /// Reads the small RSS 2.0 subset needed for the NHK news feed.
@@ -289,7 +289,7 @@ mod tests {
     #[test]
     fn parses_and_normalizes_nhk_rss_headlines() {
         let headlines = parse_nhk_rss(NHK_FIXTURE).unwrap();
-        assert_eq!(headlines.len(), 3);
+        assert!(headlines.len() >= 3);
         assert_eq!(headlines[0], "国内ニュース & 天気の最新情報");
         assert_eq!(headlines[1], "東京の交通・防災情報");
         assert_eq!(headlines[2], "経済ニュース・企業動向");

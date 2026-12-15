@@ -5,6 +5,7 @@ use crate::layout::{
     color_string, format_percent, parse_color, parse_percent, BatteryLayout, ClockLayout,
     Direction, Layout, NewsLayout, Node, NodeKind, Stack, WeekLayout,
 };
+use crate::data::MAX_NEWS_ITEMS;
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fs;
@@ -231,7 +232,10 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
             })
         }
         "news" => {
-            reject_unknown_attributes(element, &["weight", "title", "font-size", "max-items"])?;
+            reject_unknown_attributes(
+                element,
+                &["weight", "title", "font-size", "max-items", "columns"],
+            )?;
             let title = required(element, "title")?;
             if title.value.trim().is_empty()
                 || title.value.chars().count() > 40
@@ -246,9 +250,10 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
             NodeKind::News(NewsLayout {
                 title: title.value.clone(),
                 font_size: font_attribute(element, "font-size")?,
-                max_items: integer_attribute(element, "max-items", 1, 3)?
+                max_items: integer_attribute(element, "max-items", 1, MAX_NEWS_ITEMS as u32)?
                     .ok_or_else(|| missing(element, "max-items"))?
                     as usize,
+                columns: integer_attribute(element, "columns", 1, 4)?.unwrap_or(1) as u8,
             })
         }
         _ => {
@@ -321,10 +326,11 @@ fn write_node(output: &mut String, node: &Node, depth: usize) {
             week.max_events
         ),
         NodeKind::News(news) => format!(
-            "title=\"{}\" font-size=\"{}\" max-items=\"{}\"",
+            "title=\"{}\" font-size=\"{}\" max-items=\"{}\" columns=\"{}\"",
             escape_attribute(&news.title),
             format_percent(news.font_size),
-            news.max_items
+            news.max_items,
+            news.columns
         ),
     };
     let separator = if attributes.is_empty() { "" } else { " " };

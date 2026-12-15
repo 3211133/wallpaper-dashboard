@@ -70,6 +70,8 @@ pub struct NewsLayout {
     pub title: String,
     pub font_size: u32,
     pub max_items: usize,
+    /// Headlines fill columns top to bottom, then left to right.
+    pub columns: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

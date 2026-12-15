@@ -43,7 +43,7 @@ cargo run --release --offline -- render --layout layouts/calendar-dashboard.xml 
     <week offset="1" title-size="1.40%" date-size="1.10%" detail-size="0.90%" />
     <week offset="2" title-size="1.40%" date-size="1.10%" detail-size="0.90%" />
   </row>
-  <news weight="2" title="ニュース" font-size="1.60%" max-items="3" />
+  <news weight="2" title="ニュース" font-size="1.60%" max-items="20" columns="2" />
 </wallpaper>
 ```
 
@@ -66,7 +66,7 @@ cargo run --release --offline -- render --layout layouts/calendar-dashboard.xml 
 | `battery` | `weight`、`font-size` | 接続中Bluetooth機器の電池残量。機器がなければ何も描かない |
 | `clock` | `weight`、`date-size`、`time-size` | 日付と時刻を右寄せで表示する |
 | `week` | `weight`、`offset`（0=今週, 1=来週, 2=再来週）、`title-size`、`date-size`、`detail-size`、`max-events` | 月曜始まりの1週間7日分。`max-events` の既定は今週2件、それ以外1件 |
-| `news` | `weight`、`title`、`font-size`、`max-items`（1〜3） | JSON v2の見出しと天気の出典 |
+| `news` | `weight`、`title`、`font-size`、`max-items`（1〜20）、`columns`（1〜4、既定1） | JSON v2の見出しと天気の出典。見出しは上から下へ詰め、列が埋まったら右の列へ進む。領域に入りきらない分は描かない |
 
 値の範囲：`weight` は1〜1000の整数（既定1）、`gap`・`padding` は0〜20%（既定0%）、文字サイズは0.25〜10%、`max-events` は0〜5。
 

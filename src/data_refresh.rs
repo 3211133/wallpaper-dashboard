@@ -1,9 +1,9 @@
 use crate::calendar::{current_three_weeks, CalendarDate};
 use crate::clock::{now_local, now_utc_timestamp};
-use crate::data::{parse_data, parse_json_value, JsonValue};
+use crate::data::{parse_data, parse_json_value, JsonValue, MAX_NEWS_ITEMS};
 use crate::logging::Logger;
 use crate::rss::parse_nhk_rss;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::error::Error;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -22,7 +22,15 @@ const DISPLAY_DAYS: i32 = 21;
 const STALE_AFTER_SECONDS: u32 = 129_600;
 const WEATHER_ATTRIBUTION: &str =
     "Weather: Open-Meteo (CC BY 4.0) https://open-meteo.com/en/license";
+/// Top stories. Required: the refresh fails if this feed cannot be read.
 const NEWS_FEED_URL: &str = "https://news.web.nhk/n-data/conf/na/rss/cat0.xml";
+/// Category feeds that top up the headline list. A failure is logged and skipped.
+const SUPPLEMENTAL_NEWS_FEEDS: [(&str, &str); 4] = [
+    ("society", "https://news.web.nhk/n-data/conf/na/rss/cat1.xml"),
+    ("politics", "https://news.web.nhk/n-data/conf/na/rss/cat4.xml"),
+    ("economy", "https://news.web.nhk/n-data/conf/na/rss/cat5.xml"),
+    ("international", "https://news.web.nhk/n-data/conf/na/rss/cat6.xml"),
+];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct DataSourceSettings {
@@ -110,18 +118,33 @@ pub fn refresh(
         &format!("days={}", weather_days.len()),
     )?;
 
-    logger.debug("news.fetch.started", "source=nhk-rss")?;
-    let news_response = curl_get(NEWS_FEED_URL)?;
-    let headlines = parse_nhk_rss(&news_response)?;
+    logger.debug("news.fetch.started", "source=nhk-rss feed=top")?;
+    let top_headlines = parse_nhk_rss(&curl_get(NEWS_FEED_URL)?)?;
+    let mut category_headlines = Vec::new();
+    for (label, url) in SUPPLEMENTAL_NEWS_FEEDS {
+        match curl_get(url).and_then(|response| Ok(parse_nhk_rss(&response)?)) {
+            Ok(headlines) => category_headlines.push(headlines),
+            Err(error) => logger.info(
+                "news.fetch.skipped",
+                &format!("feed={label} error={error}"),
+            )?,
+        }
+    }
+    let headlines = combine_headlines(&top_headlines, &category_headlines, MAX_NEWS_ITEMS);
     logger.debug(
         "news.fetch.completed",
-        &format!("items={}", headlines.len()),
+        &format!(
+            "items={} top={} category_feeds={}",
+            headlines.len(),
+            top_headlines.len(),
+            category_headlines.len()
+        ),
     )?;
 
     let now = now_local();
     let report = merge_and_write(
         &weather_response,
-        &news_response,
+        &headlines,
         output_path,
         CalendarDate {
             year: now.year,
@@ -224,6 +247,13 @@ pub fn parse_weather_response(input: &str) -> AppResult<HashMap<CalendarDate, St
         let date_text = into_string(dates[index].clone(), "daily.time[]")?;
         let date = CalendarDate::parse(&date_text)
             .map_err(|message| format!("Open-Meteo date: {message}"))?;
+        // Open-Meteo sends null for days past the model horizon: no forecast.
+        if [&codes[index], &maximums[index], &minimums[index]]
+            .iter()
+            .any(|value| matches!(value, JsonValue::Null))
+        {
+            continue;
+        }
         let code = into_number(codes[index].clone(), "daily.weather_code[]")?
             .parse::<u16>()
             .map_err(|_| "Open-Meteo weather_code must be an integer")?;
@@ -236,12 +266,27 @@ pub fn parse_weather_response(input: &str) -> AppResult<HashMap<CalendarDate, St
         if !maximum.is_finite() || !minimum.is_finite() {
             return Err("Open-Meteo temperatures must be finite numbers".into());
         }
-        let text = format!("{} {:.0}° / {:.0}°", weather_label(code), maximum, minimum);
+        let text = format!(
+            "{} {}° / {}°",
+            weather_label(code),
+            whole_degrees(maximum),
+            whole_degrees(minimum)
+        );
         if forecasts.insert(date, text).is_some() {
             return Err(format!("Open-Meteo returned duplicate date {date_text}").into());
         }
     }
     Ok(forecasts)
+}
+
+/// Rounds to whole degrees without printing "-0" for values like -0.4.
+fn whole_degrees(value: f64) -> i64 {
+    let rounded = value.round() as i64;
+    if rounded == 0 {
+        0
+    } else {
+        rounded
+    }
 }
 
 fn weather_label(code: u16) -> &'static str {
@@ -258,19 +303,42 @@ fn weather_label(code: u16) -> &'static str {
     }
 }
 
+/// Top stories first, then the category feeds taken in turns, without
+/// duplicates, up to `limit` headlines.
+pub fn combine_headlines(top: &[String], categories: &[Vec<String>], limit: usize) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut combined = Vec::with_capacity(limit);
+    let mut push = |headline: &String, combined: &mut Vec<String>| {
+        if combined.len() < limit && seen.insert(headline.clone()) {
+            combined.push(headline.clone());
+        }
+    };
+    for headline in top {
+        push(headline, &mut combined);
+    }
+    let longest = categories.iter().map(Vec::len).max().unwrap_or(0);
+    for index in 0..longest {
+        for feed in categories {
+            if let Some(headline) = feed.get(index) {
+                push(headline, &mut combined);
+            }
+        }
+    }
+    combined
+}
+
 pub fn merge_and_write(
     weather_response: &str,
-    news_response: &str,
+    headlines: &[String],
     output_path: &Path,
     today: CalendarDate,
     generated_at: &str,
 ) -> AppResult<RefreshReport> {
     let forecasts = parse_weather_response(weather_response)?;
-    let headlines = parse_nhk_rss(news_response)?;
     let existing_events = read_existing_events(output_path)?;
     let json = build_calendar_json(
         &forecasts,
-        &headlines,
+        headlines,
         &existing_events,
         today,
         generated_at,
@@ -437,7 +505,8 @@ fn json_string(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{merge_and_write, parse_settings, parse_weather_response};
+    use super::{combine_headlines, merge_and_write, parse_settings, parse_weather_response};
+    use crate::rss::parse_nhk_rss;
     use crate::calendar::CalendarDate;
     use crate::data::parse_data;
     use std::fs;
@@ -474,6 +543,19 @@ mod tests {
     }
 
     #[test]
+    fn null_forecast_days_are_skipped_and_negative_zero_is_not_shown() {
+        let response = r#"{"daily":{"time":["2026-12-29","2026-12-30","2026-12-31"],
+            "weather_code":[85,1,null],"temperature_2m_max":[4.4,9.5,null],
+            "temperature_2m_min":[-0.4,-1.6,null]}}"#;
+        let weather = parse_weather_response(response).unwrap();
+        assert_eq!(weather.len(), 2);
+        let date = |day| CalendarDate { year: 2026, month: 12, day };
+        assert_eq!(weather[&date(29)], "雪 4° / 0°");
+        assert_eq!(weather[&date(30)], "くもり 10° / -2°");
+        assert!(!weather.contains_key(&date(31)));
+    }
+
+    #[test]
     fn settings_require_valid_coordinates_and_timezone() {
         let settings =
             parse_settings("latitude=35.6812\nlongitude=139.7671\ntimezone=Asia/Tokyo\n").unwrap();
@@ -496,9 +578,10 @@ mod tests {
             month: 12,
             day: 15,
         };
+        let headlines = parse_nhk_rss(NEWS_FIXTURE).unwrap();
         let report = merge_and_write(
             WEATHER_FIXTURE,
-            NEWS_FIXTURE,
+            &headlines,
             &path,
             today,
             "2026-12-15T00:00:00Z",
@@ -518,7 +601,7 @@ mod tests {
             ]
         );
         assert!(calendar.weather_attribution.unwrap().contains("Open-Meteo"));
-        assert_eq!(calendar.news.len(), 3);
+        assert_eq!(calendar.news, headlines);
         let forecast_gap = today.add_days(2);
         assert!(calendar
             .days
@@ -528,8 +611,20 @@ mod tests {
             .weather
             .is_none());
         assert_eq!(report.weather_days, 2);
-        assert_eq!(report.news_items, 3);
+        assert_eq!(report.news_items, headlines.len());
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn headlines_start_with_top_stories_then_alternate_categories() {
+        let owned = |values: &[&str]| values.iter().map(|value| value.to_string()).collect::<Vec<_>>();
+        let combined = combine_headlines(
+            &owned(&["主要1", "主要2"]),
+            &[owned(&["社会1", "主要1", "社会2"]), owned(&["政治1", "政治2"])],
+            6,
+        );
+        assert_eq!(combined, owned(&["主要1", "主要2", "社会1", "政治1", "政治2", "社会2"]));
+        assert_eq!(combine_headlines(&combined, &[], 3).len(), 3);
     }
 
     #[test]
@@ -538,8 +633,8 @@ mod tests {
         let previous = include_str!("../examples/calendar-dashboard-data-v2.json");
         fs::write(&path, previous).unwrap();
         let result = merge_and_write(
-            WEATHER_FIXTURE,
             "{",
+            &["見出し".to_owned()],
             &path,
             CalendarDate {
                 year: 2026,

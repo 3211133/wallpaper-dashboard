@@ -481,19 +481,23 @@ fn draw_news(
             )?;
         }
     } else {
-        for headline in headlines.iter().take(news.max_items) {
-            if news_text_y + news_font + 8 > news_content_bottom {
-                break;
-            }
+        let row_height = news_font + padding / 2;
+        let rows = news_rows_that_fit(news_content_bottom - news_text_y, news_font, row_height);
+        let columns = i32::from(news.columns.max(1));
+        let column_gap = padding * 3;
+        let column_width = ((news_width - column_gap * (columns - 1)) / columns).max(1);
+        let capacity = rows * columns as usize;
+        for (index, headline) in headlines.iter().take(news.max_items.min(capacity)).enumerate() {
+            let column = (index / rows.max(1)) as i32;
+            let row = (index % rows.max(1)) as i32;
             canvas.system_text(
-                news_x,
-                news_text_y,
-                news_width,
+                news_x + column * (column_width + column_gap),
+                news_text_y + row * row_height,
+                column_width,
                 news_font,
                 layout.text,
                 headline,
             )?;
-            news_text_y += news_font + padding / 2;
         }
     }
     if let Some(attribution) = weather_attribution {
@@ -725,6 +729,15 @@ mod bluetooth_battery_tests {
         )
         .expect("render battery preview");
     }
+}
+
+/// Headline rows that fit in `height`, keeping the 8 px bottom margin the
+/// other text lines use.
+fn news_rows_that_fit(height: i32, font: i32, row_height: i32) -> usize {
+    if height < font + 8 || row_height < 1 {
+        return 0;
+    }
+    ((height - font - 8) / row_height + 1) as usize
 }
 
 fn percentage_pixels(value: u32, canvas_height: i32) -> i32 {

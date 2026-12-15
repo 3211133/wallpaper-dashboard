@@ -5,6 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
 pub const MAX_DATA_BYTES: u64 = 1_048_576;
+pub const MAX_NEWS_ITEMS: usize = 20;
 const MAX_ITEMS: usize = 32;
 
 #[derive(Debug)]
@@ -281,8 +282,8 @@ fn read_calendar_data(
     days.sort_by_key(|day| day.date);
 
     let raw_news = array(take(&mut root, "news")?, "news")?;
-    if raw_news.len() > 3 {
-        return Err("news may contain at most 3 entries".into());
+    if raw_news.len() > MAX_NEWS_ITEMS {
+        return Err(format!("news may contain at most {MAX_NEWS_ITEMS} entries").into());
     }
     let news = raw_news
         .into_iter()
