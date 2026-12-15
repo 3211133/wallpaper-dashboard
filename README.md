@@ -90,7 +90,8 @@ cargo run --release --offline -- render -debug
 - `src/data/` — JSON v2の検証（`mod.rs`）、JSON parser（`json.rs`）、天気・ニュース取得（`refresh.rs`）、RSS解析（`rss.rs`）。
 - `src/render/` — 描画の入口（`mod.rs`）と部品ごとの描画：`clock.rs`、`week.rs`、`news.rs`、`battery.rs`、`weather_icon.rs`。画素バッファは `canvas.rs`、BMP出力は `bmp.rs`。
 - `src/platform/` — Windows API：壁紙、タスクスケジューラ、Bluetooth電池残量、GDI文字描画。
+- `fonts/` — 日本語の文字に使うDotGothic16（OFL）。アプリ内だけで読み込む。数字は時計と同じ5×7ドットを自前で描く。
 
 ## 現在の範囲
 
-カレンダー画面は [XMLレイアウト](layouts/calendar-dashboard.xml) を `compile-layout` で確定してから描画します。ローカルJSON v2を使い、Windows GDIのYu Gothic UIで日本語を描きます。天気とNHKニュースRSSの取得を実装し、Task Schedulerへ1時間ごとのデータ更新と1分ごとの壁紙反映を登録済みです。外部カレンダー連携、任意フォント選択、個別モニター指定、静的背景画像キャッシュは未実装です。
+カレンダー画面は [XMLレイアウト](layouts/calendar-dashboard.xml) を `compile-layout` で確定してから描画します。ローカルJSON v2を使い、同梱のDotGothic16（無ければYu Gothic UI）で日本語を描きます。天気とNHKニュースRSSの取得を実装し、Task Schedulerへ1時間ごとのデータ更新と1分ごとの壁紙反映を登録済みです。外部カレンダー連携、任意フォント選択、個別モニター指定、静的背景画像キャッシュは未実装です。

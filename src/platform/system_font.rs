@@ -18,14 +18,49 @@ pub struct TextStyle {
     pub align: TextAlign,
 }
 
+/// Bundled retro face for Japanese text, loaded for this process only.
+pub const BUNDLED_FACE: &str = "DotGothic16";
+const BUNDLED_FONT_FILE: &str = "fonts/DotGothic16-Regular.ttf";
+/// Used when the bundled font file cannot be loaded.
+const FALLBACK_FACE: &str = "Yu Gothic UI";
+
 impl TextStyle {
     pub const fn regular(align: TextAlign) -> Self {
         Self {
-            face: "Yu Gothic UI",
+            face: BUNDLED_FACE,
             weight: 400,
             align,
         }
     }
+}
+
+/// Registers the bundled font (relative to the working directory, like the
+/// layout and data files) once per process. Nothing is installed in Windows.
+#[cfg(windows)]
+fn bundled_font_loaded() -> bool {
+    use std::sync::OnceLock;
+    static LOADED: OnceLock<bool> = OnceLock::new();
+    *LOADED.get_or_init(|| {
+        #[link(name = "gdi32")]
+        unsafe extern "system" {
+            fn AddFontResourceExW(name: *const u16, flags: u32, reserved: *mut c_void) -> i32;
+        }
+        const FR_PRIVATE: u32 = 0x10;
+        let Ok(path) = std::env::current_dir().map(|dir| dir.join(BUNDLED_FONT_FILE)) else {
+            return false;
+        };
+        if !path.is_file() {
+            return false;
+        }
+        let wide: Vec<u16> = path
+            .as_os_str()
+            .to_string_lossy()
+            .encode_utf16()
+            .chain([0])
+            .collect();
+        // SAFETY: `wide` is a NUL-terminated path; FR_PRIVATE limits the font to this process.
+        unsafe { AddFontResourceExW(wide.as_ptr(), FR_PRIVATE, ptr::null_mut()) > 0 }
+    })
 }
 
 #[cfg(windows)]
@@ -196,7 +231,12 @@ pub fn draw_text(
             }
         }
 
-        let face: Vec<u16> = style.face.encode_utf16().chain([0]).collect();
+        let face_name = if style.face == BUNDLED_FACE && !bundled_font_loaded() {
+            FALLBACK_FACE
+        } else {
+            style.face
+        };
+        let face: Vec<u16> = face_name.encode_utf16().chain([0]).collect();
         let font = CreateFontW(
             -font_height,
             0,
