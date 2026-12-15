@@ -60,12 +60,12 @@ cargo run --release --offline -- render --layout layouts/calendar-dashboard.xml 
 
 | 要素 | 属性 | 内容 |
 |---|---|---|
-| `wallpaper` | `version="2"`、`background` `panel` `accent` `text` `muted`（必須の色）、`padding`、`gap` | ルート。縦並び |
+| `wallpaper` | `version="2"`、`background` `panel` `accent` `text` `muted`（必須の色）、`saturday`（既定 `#78AAF5`）、`holiday`（日曜・祝日、既定 `#F07878`）、`padding`、`gap` | ルート。縦並び |
 | `row` / `column` | `weight`、`gap`、`padding` | 子要素を横／縦に並べる。子は1つ以上必要 |
 | `spacer` | `weight` | 何も描かない空き |
 | `battery` | `weight`、`font-size` | 接続中Bluetooth機器の電池残量。機器がなければ何も描かない |
 | `clock` | `weight`、`date-size`、`time-size` | 日付と時刻を右寄せで表示する |
-| `week` | `weight`、`offset`（0=今週, 1=来週, 2=再来週）、`title-size`、`date-size`、`detail-size`、`max-events` | 月曜始まりの1週間7日分。`max-events` の既定は今週2件、それ以外1件 |
+| `week` | `weight`、`offset`（0=今週, 1=来週, 2=再来週）、`title-size`、`date-size`、`detail-size`、`max-events` | 日曜始まりの1週間7日分。各日に日付、祝日名、天気（アイコンと最高/最低気温、今週と来週のみ）、予定を並べる。日曜・祝日と土曜の日付は `holiday` / `saturday` 色、過ぎた日は薄くする。`max-events` の既定は今週2件、それ以外1件 |
 | `news` | `weight`、`title`、`font-size`、`max-items`（1〜20）、`columns`（1〜4、既定1） | JSON v2の見出しと天気の出典。見出しは上から下へ詰め、列が埋まったら右の列へ進む。領域に入りきらない分は描かない |
 
 値の範囲：`weight` は1〜1000の整数（既定1）、`gap`・`padding` は0〜20%（既定0%）、文字サイズは0.25〜10%、`max-events` は0〜5。

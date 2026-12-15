@@ -14,6 +14,7 @@ mod renderer;
 mod rss;
 mod scheduler;
 mod system_font;
+mod weather_icon;
 mod wallpaper;
 
 use std::env;

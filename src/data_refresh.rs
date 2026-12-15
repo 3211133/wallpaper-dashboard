@@ -19,6 +19,9 @@ pub const DEFAULT_SCHEDULE_TIME: &str = "06:00";
 const MAX_API_RESPONSE_BYTES: usize = 1_048_576;
 const FORECAST_DAYS: usize = 16;
 const DISPLAY_DAYS: i32 = 21;
+/// Weather is shown for this week and next week only; the week after is
+/// too far out for a useful forecast.
+const WEATHER_DAYS: usize = 14;
 const STALE_AFTER_SECONDS: u32 = 129_600;
 const WEATHER_ATTRIBUTION: &str =
     "Weather: Open-Meteo (CC BY 4.0) https://open-meteo.com/en/license";
@@ -291,8 +294,9 @@ fn whole_degrees(value: f64) -> i64 {
 
 fn weather_label(code: u16) -> &'static str {
     match code {
-        0 => "晴れ",
-        1..=3 => "くもり",
+        0 | 1 => "晴れ",
+        2 => "晴れ時々くもり",
+        3 => "くもり",
         45 | 48 => "霧",
         51..=57 => "霧雨",
         61..=67 => "雨",
@@ -335,11 +339,11 @@ pub fn merge_and_write(
     generated_at: &str,
 ) -> AppResult<RefreshReport> {
     let forecasts = parse_weather_response(weather_response)?;
-    let existing_events = read_existing_events(output_path)?;
+    let existing = read_existing_days(output_path)?;
     let json = build_calendar_json(
         &forecasts,
         headlines,
-        &existing_events,
+        &existing,
         today,
         generated_at,
     );
@@ -351,7 +355,13 @@ pub fn merge_and_write(
     })
 }
 
-fn read_existing_events(path: &Path) -> AppResult<HashMap<CalendarDate, Vec<String>>> {
+/// Events and weather already stored per date, kept across refreshes.
+struct ExistingDay {
+    events: Vec<String>,
+    weather: Option<String>,
+}
+
+fn read_existing_days(path: &Path) -> AppResult<HashMap<CalendarDate, ExistingDay>> {
     let input = match fs::read_to_string(path) {
         Ok(input) => input,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(HashMap::new()),
@@ -364,29 +374,45 @@ fn read_existing_events(path: &Path) -> AppResult<HashMap<CalendarDate, Vec<Stri
     Ok(calendar
         .days
         .into_iter()
-        .map(|day| (day.date, day.events))
+        .map(|day| {
+            (
+                day.date,
+                ExistingDay {
+                    events: day.events,
+                    weather: day.weather,
+                },
+            )
+        })
         .collect())
 }
 
 fn build_calendar_json(
     forecasts: &HashMap<CalendarDate, String>,
     headlines: &[String],
-    existing_events: &HashMap<CalendarDate, Vec<String>>,
+    existing: &HashMap<CalendarDate, ExistingDay>,
     today: CalendarDate,
     generated_at: &str,
 ) -> String {
     let days = current_three_weeks(today)
         .into_iter()
         .take(DISPLAY_DAYS as usize)
-        .map(|date| {
-            let weather = forecasts
-                .get(&date)
-                .map(|text| json_string(text))
-                .unwrap_or_else(|| "null".to_owned());
-            let events = existing_events
-                .get(&date)
-                .into_iter()
-                .flatten()
+        .enumerate()
+        .map(|(index, date)| {
+            let previous = existing.get(&date);
+            // Past days keep the forecast they had; the API only covers today on.
+            let weather = if index >= WEATHER_DAYS {
+                None
+            } else if date < today {
+                previous.and_then(|day| day.weather.as_ref())
+            } else {
+                forecasts.get(&date)
+            }
+            .map(|text| json_string(text))
+            .unwrap_or_else(|| "null".to_owned());
+            let events = previous
+                .map(|day| day.events.as_slice())
+                .unwrap_or(&[])
+                .iter()
                 .map(|event| json_string(event))
                 .collect::<Vec<_>>()
                 .join(",");
@@ -551,7 +577,7 @@ mod tests {
         assert_eq!(weather.len(), 2);
         let date = |day| CalendarDate { year: 2026, month: 12, day };
         assert_eq!(weather[&date(29)], "雪 4° / 0°");
-        assert_eq!(weather[&date(30)], "くもり 10° / -2°");
+        assert_eq!(weather[&date(30)], "晴れ 10° / -2°");
         assert!(!weather.contains_key(&date(31)));
     }
 
@@ -625,6 +651,49 @@ mod tests {
         );
         assert_eq!(combined, owned(&["主要1", "主要2", "社会1", "政治1", "政治2", "社会2"]));
         assert_eq!(combine_headlines(&combined, &[], 3).len(), 3);
+    }
+
+    #[test]
+    fn past_days_keep_weather_and_the_third_week_has_none() {
+        let path = temporary_path("window");
+        let date = |month, day| CalendarDate { year: 2026, month, day };
+        let weather = |days: &[&str]| {
+            let count = days.len();
+            format!(
+                r#"{{"daily":{{"time":[{}],"weather_code":[{}],"temperature_2m_max":[{}],"temperature_2m_min":[{}]}}}}"#,
+                days.iter().map(|day| format!("\"{day}\"")).collect::<Vec<_>>().join(","),
+                vec!["0"; count].join(","),
+                vec!["10"; count].join(","),
+                vec!["2"; count].join(",")
+            )
+        };
+        let news = ["見出し".to_owned()];
+        merge_and_write(
+            &weather(&["2026-12-14", "2026-12-27"]),
+            &news,
+            &path,
+            date(12, 14),
+            "2026-12-14T00:00:00Z",
+        )
+        .unwrap();
+        merge_and_write(&weather(&["2026-12-16"]), &news, &path, date(12, 16), "2026-12-16T00:00:00Z")
+            .unwrap();
+        let calendar = parse_data(&fs::read_to_string(&path).unwrap())
+            .unwrap()
+            .calendar
+            .unwrap();
+        let weather_on = |target| {
+            calendar
+                .days
+                .iter()
+                .find(|day| day.date == target)
+                .and_then(|day| day.weather.clone())
+        };
+        assert_eq!(calendar.days[0].date, date(12, 13), "weeks start on Sunday");
+        assert_eq!(weather_on(date(12, 14)).as_deref(), Some("晴れ 10° / 2°"));
+        assert_eq!(weather_on(date(12, 16)).as_deref(), Some("晴れ 10° / 2°"));
+        assert_eq!(weather_on(date(12, 27)), None, "third week shows no forecast");
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

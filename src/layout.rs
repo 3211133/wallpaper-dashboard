@@ -10,6 +10,10 @@ pub struct Layout {
     pub accent: [u8; 3],
     pub text: [u8; 3],
     pub muted: [u8; 3],
+    /// Date color for Saturdays.
+    pub saturday: [u8; 3],
+    /// Date color for Sundays and national holidays.
+    pub holiday: [u8; 3],
     /// The `<wallpaper>` element itself, always a column.
     pub root: Stack,
 }
@@ -296,6 +300,8 @@ mod tests {
             accent: [0; 3],
             text: [0; 3],
             muted: [0; 3],
+            saturday: [0; 3],
+            holiday: [0; 3],
             root,
         }
     }

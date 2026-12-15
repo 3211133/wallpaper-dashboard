@@ -392,19 +392,54 @@ fn draw_week(
         let text_width = (column_width - padding * 2).max(1);
         let mut text_y = cell_y + padding;
         let text_bottom = cell_y + cell_height - padding;
-        let main_color = if date < today { layout.muted } else { layout.text };
+        let holiday = date.holiday_name();
+        let day_color = if holiday.is_some() || date.is_sunday() {
+            layout.holiday
+        } else if date.is_saturday() {
+            layout.saturday
+        } else {
+            layout.text
+        };
+        // Past days fade toward the cell color but keep their weekday hue.
+        let fade = |color: [u8; 3]| -> [u8; 3] {
+            if date < today {
+                std::array::from_fn(|channel| {
+                    ((u16::from(color[channel]) * 11 + u16::from(cell_color[channel]) * 9) / 20) as u8
+                })
+            } else {
+                color
+            }
+        };
         let day_label = format!("{:02}/{:02}（{}）", date.month, date.day, date.weekday_label());
+        draw_calendar_line(
+            canvas, text_x, &mut text_y, text_width, text_bottom, date_font, fade(day_color), &day_label,
+        )?;
+        if let Some(name) = holiday {
+            draw_calendar_line(
+                canvas, text_x, &mut text_y, text_width, text_bottom, info_font, fade(layout.holiday), name,
+            )?;
+        }
+
+        // The week after next is too far out for a forecast: no weather row.
+        let weather = day
+            .and_then(|entry| entry.weather.as_deref())
+            .filter(|value| week.offset < 2 && !value.trim().is_empty());
+        if let Some(weather) = weather {
+            draw_weather_line(
+                canvas,
+                text_x,
+                &mut text_y,
+                text_width,
+                text_bottom,
+                info_font,
+                fade(layout.accent),
+                weather,
+            )?;
+        }
+
         let mut line = |canvas: &mut Canvas, font: i32, color: [u8; 3], text: &str| {
             draw_calendar_line(canvas, text_x, &mut text_y, text_width, text_bottom, font, color, text)
         };
-        line(canvas, date_font, main_color, &day_label)?;
-
-        let weather = day
-            .and_then(|entry| entry.weather.as_deref())
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or("天気なし");
-        line(canvas, info_font, layout.accent, weather)?;
-
         let max_events = usize::from(week.max_events);
         match day {
             Some(entry) if !entry.events.is_empty() => {
@@ -738,6 +773,52 @@ fn news_rows_that_fit(height: i32, font: i32, row_height: i32) -> usize {
         return 0;
     }
     ((height - font - 8) / row_height + 1) as usize
+}
+
+/// Weather icon followed by the temperatures, e.g. [icon] 9° / 5°. The
+/// condition word is left to the icon; unknown conditions keep their text.
+#[allow(clippy::too_many_arguments)]
+fn draw_weather_line(
+    canvas: &mut Canvas,
+    x: i32,
+    y: &mut i32,
+    width: i32,
+    bottom: i32,
+    font_height: i32,
+    color: [u8; 3],
+    weather: &str,
+) -> AppResult<()> {
+    let Some(icon) = crate::weather_icon::icon_for_weather(weather) else {
+        return draw_calendar_line(canvas, x, y, width, bottom, font_height, color, weather);
+    };
+    let icon_size = (font_height * 2).max(14);
+    if *y + icon_size + 4 > bottom {
+        return Ok(());
+    }
+    crate::weather_icon::draw(
+        &mut canvas.pixels,
+        canvas.width,
+        canvas.height,
+        x,
+        *y,
+        icon_size,
+        icon,
+    );
+    let temperatures = weather
+        .split_once(char::is_whitespace)
+        .map(|(_, rest)| rest.trim())
+        .unwrap_or("");
+    let text_x = x + icon_size + icon_size / 4;
+    canvas.system_text(
+        text_x,
+        *y + (icon_size - font_height) / 2,
+        (width - (text_x - x)).max(1),
+        font_height,
+        color,
+        temperatures,
+    )?;
+    *y += icon_size + 4;
+    Ok(())
 }
 
 fn percentage_pixels(value: u32, canvas_height: i32) -> i32 {

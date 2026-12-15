@@ -102,16 +102,126 @@ impl CalendarDate {
         ["月", "火", "水", "木", "金", "土", "日"][self.weekday_monday_zero()]
     }
 
+    pub fn is_saturday(self) -> bool {
+        self.weekday_monday_zero() == 5
+    }
+
+    pub fn is_sunday(self) -> bool {
+        self.weekday_monday_zero() == 6
+    }
+
+    /// Japanese national holiday name, including substitute holidays
+    /// (振替休日) and days between two holidays (国民の休日).
+    /// Covers the current rules for 2022–2099; other years return None.
+    pub fn holiday_name(self) -> Option<&'static str> {
+        if !(2022..=2099).contains(&self.year) {
+            return None;
+        }
+        if let Some(name) = base_holiday(self) {
+            return Some(name);
+        }
+        // A holiday on Sunday moves to the next day that is not a holiday.
+        let mut previous = self.add_days(-1);
+        while base_holiday(previous).is_some() {
+            if previous.is_sunday() {
+                return Some("振替休日");
+            }
+            previous = previous.add_days(-1);
+        }
+        if !self.is_sunday()
+            && base_holiday(self.add_days(-1)).is_some()
+            && base_holiday(self.add_days(1)).is_some()
+        {
+            return Some("国民の休日");
+        }
+        None
+    }
+
     pub fn iso_label(self) -> String {
         format!("{:04}-{:02}-{:02}", self.year, self.month, self.day)
     }
 }
 
+/// This week and the next two, each starting on Sunday.
 pub fn current_three_weeks(today: CalendarDate) -> [CalendarDate; 21] {
-    let monday = today.add_days(-(today.weekday_monday_zero() as i32));
-    std::array::from_fn(|index| monday.add_days(index as i32))
+    let days_since_sunday = (today.weekday_monday_zero() + 1) % 7;
+    let sunday = today.add_days(-(days_since_sunday as i32));
+    std::array::from_fn(|index| sunday.add_days(index as i32))
+}
+
+/// Holidays fixed by law, before substitute and in-between days.
+fn base_holiday(date: CalendarDate) -> Option<&'static str> {
+    let nth_monday = |n: u8| date.weekday_monday_zero() == 0 && (date.day - 1) / 7 + 1 == n;
+    match (date.month, date.day) {
+        (1, 1) => Some("元日"),
+        (1, _) if nth_monday(2) => Some("成人の日"),
+        (2, 11) => Some("建国記念の日"),
+        (2, 23) => Some("天皇誕生日"),
+        (3, day) if day == equinox_day(date.year, 20.8431) => Some("春分の日"),
+        (4, 29) => Some("昭和の日"),
+        (5, 3) => Some("憲法記念日"),
+        (5, 4) => Some("みどりの日"),
+        (5, 5) => Some("こどもの日"),
+        (7, _) if nth_monday(3) => Some("海の日"),
+        (8, 11) => Some("山の日"),
+        (9, _) if nth_monday(3) => Some("敬老の日"),
+        (9, day) if day == equinox_day(date.year, 23.2488) => Some("秋分の日"),
+        (10, _) if nth_monday(2) => Some("スポーツの日"),
+        (11, 3) => Some("文化の日"),
+        (11, 23) => Some("勤労感謝の日"),
+        _ => None,
+    }
+}
+
+/// Standard approximation of the equinox day, valid for 1980–2099.
+fn equinox_day(year: u16, base: f64) -> u8 {
+    let offset = f64::from(year) - 1980.0;
+    (base + 0.242194 * offset - (offset / 4.0).floor()).floor() as u8
 }
 
 fn is_leap_year(year: u16) -> bool {
     year % 400 == 0 || (year % 4 == 0 && year % 100 != 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{current_three_weeks, CalendarDate};
+
+    fn date(year: u16, month: u8, day: u8) -> CalendarDate {
+        CalendarDate { year, month, day }
+    }
+
+    #[test]
+    fn weeks_start_on_sunday() {
+        let weeks = current_three_weeks(date(2026, 12, 16));
+        assert_eq!(weeks[0], date(2026, 12, 13));
+        assert!(weeks[0].is_sunday());
+        assert!(weeks[6].is_saturday());
+        assert_eq!(current_three_weeks(date(2026, 12, 13))[0], date(2026, 12, 13));
+        assert_eq!(current_three_weeks(date(2026, 12, 19))[0], date(2026, 12, 13));
+    }
+
+    #[test]
+    fn japanese_holidays_for_2026() {
+        let cases = [
+            ((1, 1), "元日"),
+            ((1, 12), "成人の日"),
+            ((3, 20), "春分の日"),
+            ((5, 3), "憲法記念日"),
+            ((5, 6), "振替休日"),
+            ((7, 20), "海の日"),
+            ((9, 21), "敬老の日"),
+            ((9, 22), "国民の休日"),
+            ((9, 23), "秋分の日"),
+            ((10, 12), "スポーツの日"),
+            ((11, 23), "勤労感謝の日"),
+        ];
+        for ((month, day), name) in cases {
+            assert_eq!(date(2026, month, day).holiday_name(), Some(name), "{month}/{day}");
+        }
+        assert_eq!(date(2026, 12, 16).holiday_name(), None);
+        assert_eq!(date(2026, 5, 7).holiday_name(), None);
+        assert_eq!(date(2025, 3, 20).holiday_name(), Some("春分の日"));
+        assert_eq!(date(2024, 2, 12).holiday_name(), Some("振替休日"));
+    }
 }

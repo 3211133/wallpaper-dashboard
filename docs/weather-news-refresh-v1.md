@@ -22,7 +22,7 @@ NHK RSS ─────┘                              │
 - Forecast APIへ座標、日次 `weather_code`, `temperature_2m_max`, `temperature_2m_min`、タイムゾーン、`forecast_days=16` を指定する。
 - 日本の予報ではOpen-Meteoが気象庁のMSM/GSMを含むモデルを選択する。場所ごとに高解像度の適用モデルを選ぶ仕様。
 - APIキー不要。データはCC BY 4.0で、適切な帰属表示とライセンスリンクが必要。壁紙のニュース領域の下端に `Weather: Open-Meteo (CC BY 4.0) · open-meteo.com/license` を表示する。
-- 画面は21日分、API予報は最大16日分なので、予報範囲外は `weather: null` とする。
+- 画面は日曜始まりの21日分。天気は今週と来週（先頭14日）だけを保存し、再来週は常に `weather: null` とする。API予報は今日以降しか返さないため、今週の過ぎた日は前回の出力にあった天気を引き継ぐ。予報範囲外や、Open-Meteoが `null` を返した日も `weather: null` とする。
 
 公式資料: [Forecast API仕様](https://open-meteo.com/en/docs), [利用条件](https://open-meteo.com/en/terms), [データライセンス](https://open-meteo.com/en/license)
 

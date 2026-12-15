@@ -18,6 +18,8 @@ const MAX_DEPTH: usize = 8;
 const MAX_ELEMENTS: usize = 64;
 const MAX_WEIGHT: u32 = 1_000;
 const MAX_LENGTH: u32 = 2_000;
+const DEFAULT_SATURDAY: [u8; 3] = [120, 170, 245];
+const DEFAULT_HOLIDAY: [u8; 3] = [240, 120, 120];
 /// Reference size used by compile-layout to catch layouts that cannot fit.
 const CHECK_WIDTH: u32 = 1_920;
 const CHECK_HEIGHT: u32 = 1_080;
@@ -78,6 +80,8 @@ pub(crate) fn parse_source(source: &str) -> Result<Layout, String> {
             "accent",
             "text",
             "muted",
+            "saturday",
+            "holiday",
             "padding",
             "gap",
         ],
@@ -105,6 +109,8 @@ pub(crate) fn parse_source(source: &str) -> Result<Layout, String> {
         accent: color_attribute(&root, "accent")?,
         text: color_attribute(&root, "text")?,
         muted: color_attribute(&root, "muted")?,
+        saturday: optional_color_attribute(&root, "saturday", DEFAULT_SATURDAY)?,
+        holiday: optional_color_attribute(&root, "holiday", DEFAULT_HOLIDAY)?,
         root: Stack {
             direction: Direction::Column,
             gap: length_attribute(&root, "gap")?,
@@ -282,12 +288,14 @@ pub fn to_xml(layout: &Layout) -> String {
     let mut output = format!(
         "<!-- Compiled by wallpaper-dashboard compile-layout. Edit the source XML instead. -->\n\
          <wallpaper version=\"{SOURCE_VERSION}\" background=\"{}\" panel=\"{}\" accent=\"{}\" \
-         text=\"{}\" muted=\"{}\" padding=\"{}\" gap=\"{}\">\n",
+         text=\"{}\" muted=\"{}\" saturday=\"{}\" holiday=\"{}\" padding=\"{}\" gap=\"{}\">\n",
         color_string(layout.background),
         color_string(layout.panel),
         color_string(layout.accent),
         color_string(layout.text),
         color_string(layout.muted),
+        color_string(layout.saturday),
+        color_string(layout.holiday),
         format_percent(layout.root.padding),
         format_percent(layout.root.gap),
     );
@@ -417,6 +425,17 @@ fn integer_attribute(
 fn color_attribute(element: &XmlElement, name: &str) -> Result<[u8; 3], String> {
     let attribute = required(element, name)?;
     parse_color(&attribute.value).map_err(|message| at(attribute.line, attribute.column, &message))
+}
+
+fn optional_color_attribute(
+    element: &XmlElement,
+    name: &str,
+    default: [u8; 3],
+) -> Result<[u8; 3], String> {
+    match element.attributes.get(name) {
+        Some(_) => color_attribute(element, name),
+        None => Ok(default),
+    }
 }
 
 fn required<'a>(element: &'a XmlElement, name: &str) -> Result<&'a Attribute, String> {
