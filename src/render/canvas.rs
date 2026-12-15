@@ -221,6 +221,7 @@ pub(super) fn percentage_pixels(value: u32, canvas_height: i32) -> i32 {
     ((u64::from(value) * canvas_height as u64 + 5_000) / 10_000).max(1) as i32
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn draw_calendar_line(
     canvas: &mut Canvas,
     x: i32,

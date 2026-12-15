@@ -10,8 +10,8 @@
 | [TASK-002](task-002-log-rollover-validation.md) | Done | P1 | ログ仕様のローテーション境界・世代数・JSONLを確認 |
 | [TASK-003](task-003-json-layout-contract.md) | Done | P1 | 次の機能実装に先立ち、JSONデータ入力スキーマとサンプルを決める |
 | [TASK-004](task-004-json-input-reader.md) | Done | P1 | バージョン付きJSONデータを読み、壁紙に動的項目を描画する |
-| [TASK-005](task-005-scheduled-auto-update.md) | In Progress | P1 | 定期自動起動を確認済み。スリープ復帰後の実行確認が残る |
-| [TASK-006](task-006-render-view-fingerprint.md) | In Progress | P1 | 可視表示モデルに基づいて再生成要否を判断し、STALEの時間遷移を反映する |
+| [TASK-005](task-005-scheduled-auto-update.md) | In Progress | P1 | 定期自動起動と変更の適用を確認済み。スリープ復帰後の実行確認が残る |
+| [TASK-006](task-006-render-view-fingerprint.md) | Done | P1 | 可視表示モデルに基づいて再生成要否を判断し、STALEの時間遷移を反映する |
 | [TASK-007](task-007-clock-update.md) | Done | P1 | 時計表示を先行し、定期生成・壁紙反映を確認する |
 | [TASK-008](task-008-hide-scheduled-console.md) | Done | P1 | 定期実行の黒画面とフォーカス移動を解消する |
 | [TASK-009](task-009-calendar-dashboard-layout.md) | Done | P1 | 3週間カレンダー・天気・予定・ニュース欄を描画する |
@@ -24,7 +24,7 @@
 | [TASK-016](task-016-current-week-shorter.md) | Done | P1 | 今週75%・未来週25%の高さ配分へ調整する |
 | [TASK-017](task-017-expand-future-week-row.md) | Done | P1 | 来週・再来週の下段をカレンダー領域の50%高にする |
 | [TASK-018](task-018-calendar-area-ratio.md) | Done | P1 | 今週50%・来週/再来週25%の高さを個別に指定する |
-| [TASK-019](task-019-expand-future-week-height.md) | In Progress | P1 | 4:1面積比を維持して未来週の下段を高くする |
+| [TASK-019](task-019-expand-future-week-height.md) | Closed | P1 | 4:1面積比を維持して未来週の下段を高くする（TASK-020で置き換え） |
 | [TASK-020](task-020-layout-tree.md) | Done | P1 | レイアウトXMLを行/列の入れ子とweight比率へ作り直す |
 
 ## 更新ルール

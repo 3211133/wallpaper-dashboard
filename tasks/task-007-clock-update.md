@@ -4,7 +4,7 @@
 - 優先度: P1
 - 関連Issue: [ISSUE-006](../issues/issue-006-performance.md)、[ISSUE-002](../issues/issue-002-scheduler.md)
 - 設計: [画像生成パイプライン](../docs/rendering-pipeline.md)
-- 画面ラフ: [プレゼンテーション1.png](../プレゼンテーション1.png)
+- 画面ラフ: [プレゼンテーション1.png](../docs/archive/プレゼンテーション1.png)
 
 ## 目的
 
@@ -38,4 +38,4 @@
 - 右上にWindowsローカル日付と `HH:mm` を描画し、分を更新署名へ含めた。
 - 登録済みタスクの23:51〜23:56 JSTの自然実行で、画像再生成・壁紙パス読み戻し・`command.completed exit_code=0`を確認した。時計表示のあるBMPも目視した。
 - 23:56 JSTのTask Scheduler照会はEnabled、Last Result `0`、次回23:57 JSTだった。
-- 更新手順・実行結果は [implementation-command-log.md](../docs/implementation-command-log.md) のC-186〜C-197に記録した。
+- 更新手順・実行結果は [implementation-command-log.md](../docs/archive/implementation-command-log.md) のC-186〜C-197に記録した。

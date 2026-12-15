@@ -49,7 +49,7 @@ JSONファイルはUTF-8で最大1 MiB。1項目ごとの文字数上限は `id`
 - JSON項目は設定パネルに収まる範囲だけを描画し、残りがある場合は未表示件数をフッターに示す。
 - `state=error` でもレコード自体は表示できる。取得失敗の説明が必要なら `detail` に入れる。
 - 文字列の改行・制御文字は表示時に空白へ置換する。表示幅を超える文字列は描画側で切り詰める。
-- 現行フォントはASCII中心のため、JSONはUTF-8を受け付けても未対応文字は `?` になる。日本語描画は [ISSUE-004](../issues/issue-004-japanese-text.md) の対象。
+- 現行フォントはASCII中心のため、JSONはUTF-8を受け付けても未対応文字は `?` になる。日本語描画は [ISSUE-004](../../issues/issue-004-japanese-text.md) の対象。
 - 日時はタイムゾーン付き `YYYY-MM-DDThh:mm:ss[.fraction]Z` または `±hh:mm` の形を受け付ける。オフセット時刻と小数秒は可能。うるう秒は初版では受け付けない。
 
 ## プライバシー
@@ -60,8 +60,8 @@ JSONファイルはUTF-8で最大1 MiB。1項目ごとの文字数上限は `id`
 
 ## 実装前に確定している範囲
 
-この仕様はローカルJSON読込の契約であり、API接続、スケジューリング、レイアウトの位置指定、複数モニター対応は含まない。初回実装の作業は [tasks/task-004-json-input-reader.md](../tasks/task-004-json-input-reader.md) で管理する。
+この仕様はローカルJSON読込の契約であり、API接続、スケジューリング、レイアウトの位置指定、複数モニター対応は含まない。初回実装の作業は [tasks/task-004-json-input-reader.md](../../tasks/task-004-json-input-reader.md) で管理する。
 
-初版は依存なしで動かすため、必要なJSON構文をアプリ内で解析する。実データ連携へ進む前に、保守されているJSONライブラリへ置き換えるかを [ISSUE-009](../issues/issue-009-json-parser-library.md) で見直す。
+初版は依存なしで動かすため、必要なJSON構文をアプリ内で解析する。実データ連携へ進む前に、保守されているJSONライブラリへ置き換えるかを [ISSUE-009](../../issues/issue-009-json-parser-library.md) で見直す。
 
-カレンダーを日付単位で表す別契約は [JSON v2](calendar-data-v2.md) を参照する。v1の汎用項目形式と例はこのまま維持する。
+カレンダーを日付単位で表す別契約は [JSON v2](../calendar-data-v2.md) を参照する。v1の汎用項目形式と例はこのまま維持する。

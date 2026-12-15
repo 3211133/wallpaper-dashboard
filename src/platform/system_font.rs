@@ -65,6 +65,7 @@ fn bundled_font_loaded() -> bool {
 }
 
 #[cfg(windows)]
+#[allow(clippy::too_many_arguments)]
 pub fn draw_text(
     pixels: &mut [u8],
     canvas_width: u32,
@@ -324,6 +325,7 @@ pub fn draw_text(
 }
 
 #[cfg(not(windows))]
+#[allow(clippy::too_many_arguments)]
 pub fn draw_text(
     _pixels: &mut [u8],
     _canvas_width: u32,

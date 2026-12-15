@@ -2,7 +2,7 @@
 
 更新日：2026-12-13 / 状態：初版実装の基準
 
-この文書は当初の基準設計を記録する。現在のカレンダー画面のレイアウト編集・コンパイル方針は [画像生成パイプライン](rendering-pipeline.md) と [レイアウトソース v1](layout-source-v1.md) を参照する。
+この文書は当初の基準設計を記録する。現在のカレンダー画面のレイアウト編集・コンパイル方針は [画像生成パイプライン](../rendering-pipeline.md) と [レイアウトソース v1](../layout-source-v2.md) を参照する。
 
 ## 目的
 
@@ -21,7 +21,7 @@ flowchart LR
   F --> G[デスクトップ壁紙]
 ```
 
-`render` はBMP生成まで、`update` は生成後に壁紙適用まで行う。`--data <path>` を指定するとローカルJSON v1の表示項目を読み込む。未指定なら `dashboard.ini` の固定状態を表示する。`init` は編集用設定ファイルの雛形を作る。`update` は正規化済みの描画モデルが前回と同一で、出力と現在の壁紙パスも一致するとき再生成・再適用を省略する。静的レイアウトの事前コンパイルと動的領域の独立合成は [rendering-pipeline.md](rendering-pipeline.md) の後続段階。
+`render` はBMP生成まで、`update` は生成後に壁紙適用まで行う。`--data <path>` を指定するとローカルJSON v1の表示項目を読み込む。未指定なら `dashboard.ini` の固定状態を表示する。`init` は編集用設定ファイルの雛形を作る。`update` は正規化済みの描画モデルが前回と同一で、出力と現在の壁紙パスも一致するとき再生成・再適用を省略する。静的レイアウトの事前コンパイルと動的領域の独立合成は [rendering-pipeline.md](../rendering-pipeline.md) の後続段階。
 
 ## 技術選択
 
@@ -43,7 +43,7 @@ flowchart LR
 - 幅・高さは正の値で、初版では最大 7680×4320 とする。
 - 色は `#RRGGBB` とする。相対出力パスは実行時のカレントディレクトリ基準。
 - `--config <path>` と `--output <path>` で既定パスを上書きできる。
-- ログ仕様は [logging.md](logging.md) に定める。通常時も必須イベントを記録し、`-debug` では詳細をファイルと標準エラーに出す。
+- ログ仕様は [logging.md](../logging.md) に定める。通常時も必須イベントを記録し、`-debug` では詳細をファイルと標準エラーに出す。
 
 ## エラーと安全な動作
 
@@ -87,4 +87,4 @@ flowchart LR
 
 ## 画像生成パイプライン
 
-初期案の二段階方式（編集時に静的背景と動的描画定義を準備し、周期実行では可視値が変わったときだけ合成・出力）を [rendering-pipeline.md](rendering-pipeline.md) に整理した。共有ワイヤーの右上時計を [TASK-007](../tasks/task-007-clock-update.md) で先に実装し、定期更新を確認する。その後 [TASK-008](../tasks/task-008-hide-scheduled-console.md) で黒画面とフォーカス移動を解消し、最後に[TASK-009](../tasks/task-009-calendar-dashboard-layout.md) でカレンダー等を追加する。時計を表示する場合は、初期案どおり毎分の壁紙更新を行う。
+初期案の二段階方式（編集時に静的背景と動的描画定義を準備し、周期実行では可視値が変わったときだけ合成・出力）を [rendering-pipeline.md](../rendering-pipeline.md) に整理した。共有ワイヤーの右上時計を [TASK-007](../../tasks/task-007-clock-update.md) で先に実装し、定期更新を確認する。その後 [TASK-008](../../tasks/task-008-hide-scheduled-console.md) で黒画面とフォーカス移動を解消し、最後に[TASK-009](../../tasks/task-009-calendar-dashboard-layout.md) でカレンダー等を追加する。時計を表示する場合は、初期案どおり毎分の壁紙更新を行う。

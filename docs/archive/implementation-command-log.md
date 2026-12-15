@@ -1,6 +1,6 @@
 # 実行計画・開発コマンド・事後レビュー
 
-このファイルは、事前に定めた手順の予想と実績を照合し、想定外のコマンドや結果から学ぶための記録。アプリ内のCLI仕様は [commands.md](commands.md)、ToolUseの計画方法は [tool-use.md](tool-use.md)。
+このファイルは、事前に定めた手順の予想と実績を照合し、想定外のコマンドや結果から学ぶための記録。アプリ内のCLI仕様は [commands.md](../commands.md)、ToolUseの計画方法は [tool-use.md](tool-use.md)。
 
 今後はコマンドやToolUseを実行する前に計画表へ登録する。表にない操作を実行後に追記するだけでは計画遵守にならない。
 
@@ -15,7 +15,7 @@
 
 ## ビルド・実行
 
-これらは [commands.md](commands.md) に事前定義した開発コマンドと一致する。
+これらは [commands.md](../commands.md) に事前定義した開発コマンドと一致する。
 
 - `cargo build --release --offline` — リリースビルド（初回、およびエラー表示変更後）。どちらも成功。
 - `cargo run --release --offline -- init` — サンプル `dashboard.ini` を作成。成功。

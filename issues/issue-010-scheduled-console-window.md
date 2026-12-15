@@ -26,7 +26,7 @@ Task Schedulerから定期起動したとき、黒いコンソール画面が一
 - 00:07:42〜00:22:43 JSTの自然周期実行で、画像生成・壁紙パス読み戻し・`command.completed exit_code=0` を複数回確認した。Task SchedulerはEnabled、直近Last Result `0`。
 - 75秒間のプロセス観察でwscript/アプリのMainWindowHandleと可視コンソールホストを検出しなかった。
 - User32のフォアグラウンドHWNDは、00:09:43の自然実行を含む00:09:05〜00:09:54 JSTの観察区間で変化しなかった。
-- 方式、コマンド、実測値は [TASK-008](../tasks/task-008-hide-scheduled-console.md) と [implementation-command-log.md](../docs/implementation-command-log.md) に記録した。GUI操作や入力の自動化は行っていない。
+- 方式、コマンド、実測値は [TASK-008](../tasks/task-008-hide-scheduled-console.md) と [implementation-command-log.md](../docs/archive/implementation-command-log.md) に記録した。GUI操作や入力の自動化は行っていない。
 
 ## 注意事項
 

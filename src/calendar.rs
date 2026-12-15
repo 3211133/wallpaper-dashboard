@@ -176,7 +176,7 @@ fn equinox_day(year: u16, base: f64) -> u8 {
 }
 
 fn is_leap_year(year: u16) -> bool {
-    year % 400 == 0 || (year % 4 == 0 && year % 100 != 0)
+    year.is_multiple_of(400) || (year.is_multiple_of(4) && !year.is_multiple_of(100))
 }
 
 #[cfg(test)]

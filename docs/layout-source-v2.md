@@ -94,4 +94,4 @@ cargo run --release --offline -- render --layout layouts/calendar-dashboard.xml 
 
 ## 境界
 
-日付計算、各部品の中の文字配置と切り詰め、状態色、フォント描画、BMP書き出しはRust側の責務とする。データの取得と適用の境界は v1 と変わらない（[data-provider-v1.md](data-provider-v1.md)、[rendering-pipeline.md](rendering-pipeline.md)）。
+日付計算、各部品の中の文字配置と切り詰め、状態色、フォント描画、画像（PNG）書き出しはRust側の責務とする。データの取得と適用の境界は v1 と変わらない（[data-provider-v1.md](archive/data-provider-v1.md)、[rendering-pipeline.md](rendering-pipeline.md)）。

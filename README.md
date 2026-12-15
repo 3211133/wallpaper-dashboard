@@ -87,11 +87,12 @@ cargo run --release --offline -- render -debug
 - `src/cli.rs` — CLI引数、コマンドの振り分け、`update` の変更判定。
 - `src/config.rs` — `dashboard.ini`（幅・高さ）の作成と読込。
 - `src/calendar.rs` / `src/clock.rs` — 日付計算・祝日、現在時刻。
-- `src/logging.rs` — JSONL出力、debug表示、ローテーション。
+- `src/logging.rs` — JSONL出力、debug表示、ローテーション（複数プロセスが同時に書いても壊れないよう名前付きミューテックスで順番に書く）。
+- `src/sensors.rs` — Bluetooth電池残量とPCの状態を5分ごとに測り、間は `data/sensors-cache.txt` の値を使う。
 - `src/layout/` — レイアウトの木構造と領域計算（`mod.rs`）、XMLの解析・検証（`source.rs`）、確定版の読み書き（`compiled.rs`）。
 - `src/data/` — JSON v2の検証（`mod.rs`）、JSON parser（`json.rs`）、天気・ニュース取得（`refresh.rs`）、RSS解析（`rss.rs`）。
-- `src/render/` — 描画の入口（`mod.rs`）と部品ごとの描画：`clock.rs`、`week.rs`、`news.rs`、`battery.rs`、`weather_icon.rs`。画素バッファは `canvas.rs`、BMP出力は `bmp.rs`。
-- `src/platform/` — Windows API：壁紙、タスクスケジューラ、Bluetooth電池残量、GDI文字描画。
+- `src/render/` — 描画の入口（`mod.rs`）と部品ごとの描画：`clock.rs`、`week.rs`、`news.rs`、`battery.rs`、`weather_icon.rs`。`sky.rs`（今日の空）、`system.rs`（PCの状態）。画素バッファは `canvas.rs`、PNG/BMP出力は `output.rs`。
+- `src/platform/` — Windows API：壁紙、タスクスケジューラ、Bluetooth電池残量、CPU・メモリ・ディスク、GDI文字描画。
 - `fonts/` — 日本語の文字に使うDotGothic16（OFL）。アプリ内だけで読み込む。数字は時計と同じ5×7ドットを自前で描く。
 
 ## 現在の範囲

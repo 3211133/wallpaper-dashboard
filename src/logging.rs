@@ -67,6 +67,10 @@ impl Logger {
             quote(&message),
         );
         let record_bytes = record.as_bytes();
+        // The minute update and the hourly data refresh can log at the same
+        // moment; the lock keeps one process from rotating the file while the
+        // other is writing to it.
+        let _lock = LogLock::acquire();
         let current_size = fs::metadata(&self.path)
             .map(|metadata| metadata.len())
             .unwrap_or(0);
@@ -100,6 +104,69 @@ impl Logger {
             }
         }
         Ok(())
+    }
+}
+
+/// A machine-wide named mutex held while checking, rotating and appending.
+/// If it cannot be taken within a few seconds the record is written anyway:
+/// a rare race is better than a lost record.
+#[cfg(windows)]
+struct LogLock(*mut std::ffi::c_void);
+
+#[cfg(windows)]
+impl LogLock {
+    fn acquire() -> Option<Self> {
+        use std::ffi::c_void;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn CreateMutexW(attributes: *mut c_void, initial_owner: i32, name: *const u16)
+                -> *mut c_void;
+            fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
+            fn CloseHandle(handle: *mut c_void) -> i32;
+        }
+        const WAIT_OBJECT_0: u32 = 0;
+        const WAIT_ABANDONED: u32 = 0x80;
+        let name: Vec<u16> = "Local\\wallpaper-dashboard-log\0".encode_utf16().collect();
+        // SAFETY: `name` is NUL-terminated; the handle is closed on every path.
+        unsafe {
+            let handle = CreateMutexW(std::ptr::null_mut(), 0, name.as_ptr());
+            if handle.is_null() {
+                return None;
+            }
+            match WaitForSingleObject(handle, 5_000) {
+                WAIT_OBJECT_0 | WAIT_ABANDONED => Some(Self(handle)),
+                _ => {
+                    CloseHandle(handle);
+                    None
+                }
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for LogLock {
+    fn drop(&mut self) {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn ReleaseMutex(handle: *mut std::ffi::c_void) -> i32;
+            fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+        }
+        // SAFETY: the handle is an owned, acquired mutex.
+        unsafe {
+            ReleaseMutex(self.0);
+            CloseHandle(self.0);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+struct LogLock;
+
+#[cfg(not(windows))]
+impl LogLock {
+    fn acquire() -> Option<Self> {
+        None
     }
 }
 

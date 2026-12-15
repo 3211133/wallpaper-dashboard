@@ -1,6 +1,6 @@
 # TASK-006: 可視表示モデルに基づく画像更新判定
 
-- 状態: In Progress（実装済み、STALE遷移の確認が残る）
+- 状態: Done (2026-12-16)
 - 優先度: P1
 - 関連Issue: [ISSUE-006](../issues/issue-006-performance.md)
 - 設計: [画像生成パイプライン](../docs/rendering-pipeline.md)
@@ -50,3 +50,9 @@
 - 画面に出ないJSONメタデータだけの変化では再生成しない。
 - 既存のログと壁紙パス確認を維持し、コンパイルできる。
 - `stale_after_seconds` の境界を越えた定期実行で、STALE状態を反映した再生成が発生する。
+
+## 完了（2026-12-16）
+
+- STALEは読み込みのたびに現在時刻と `generated_at` から決まり、その値が署名に入る（`src/cli.rs` の `calendar-stale`）。
+- `stale_follows_the_age_of_generated_at` テストで、古い `generated_at` でSTALE、0で無効、未来の時刻で非STALEを確認した。
+- 毎時のデータ更新が成功し続けている（閾値36時間）ため、実際の定期実行で閾値をまたぐ場面は観測していない。

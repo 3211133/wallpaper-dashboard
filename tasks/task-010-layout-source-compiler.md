@@ -3,8 +3,8 @@
 - 状態: Done (2026-12-15)
 - 優先度: P1
 - 関連Issue: [ISSUE-005](../issues/issue-005-layout.md)、[ISSUE-003](../issues/issue-003-data-sources.md)
-- 設計: [レイアウトソース v1](../docs/layout-source-v1.md)、[画像生成パイプライン](../docs/rendering-pipeline.md)
-- 元画面ラフ: [プレゼンテーション1.png](../プレゼンテーション1.png)
+- 設計: [レイアウトソース v1](../docs/layout-source-v2.md)、[画像生成パイプライン](../docs/rendering-pipeline.md)
+- 元画面ラフ: [プレゼンテーション1.png](../docs/archive/プレゼンテーション1.png)
 
 ## 目的
 

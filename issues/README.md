@@ -9,12 +9,12 @@
 | [ISSUE-001](issue-001-multimonitor.md) | P2 | Open | モニターごとの壁紙指定 |
 | [ISSUE-002](issue-002-scheduler.md) | P1 | In Progress | 定期実行は実装済み。スリープ復帰後の実行確認 |
 | [ISSUE-003](issue-003-data-sources.md) | P1 | Done | 表示データの形式と取得元 |
-| [ISSUE-004](issue-004-japanese-text.md) | P2 | Open | 日本語・任意フォントの描画 |
+| [ISSUE-004](issue-004-japanese-text.md) | P2 | Done | 日本語・任意フォントの描画（DotGothic16を同梱） |
 | [ISSUE-005](issue-005-layout.md) | P2 | Done | 制限付きXMLのレイアウト定義と版付きIRへのコンパイル |
-| [ISSUE-006](issue-006-performance.md) | P2 | In Progress | 表示値ベースの差分判定と時間依存状態、実機性能測定、PNG・A/B出力 |
+| [ISSUE-006](issue-006-performance.md) | P2 | Done | 表示値ベースの差分判定、実機性能測定、PNG出力 |
 | [ISSUE-007](issue-007-runtime-paths.md) | P2 | Open | 作業ディレクトリに依存しない設定・ログ配置 |
-| [ISSUE-008](issue-008-concurrent-logging.md) | P2 | Open | 多重起動時のログ追記・ローテーション整合性 |
-| [ISSUE-009](issue-009-json-parser-library.md) | P2 | Open | 組み込みJSON解析器の保守性評価とライブラリ移行 |
+| [ISSUE-008](issue-008-concurrent-logging.md) | P2 | Done | 多重起動時のログ追記・ローテーション整合性 |
+| [ISSUE-009](issue-009-json-parser-library.md) | P3 | Open | 組み込みJSON解析器の保守性評価とライブラリ移行（当面は維持） |
 | [ISSUE-010](issue-010-scheduled-console-window.md) | P2 | Closed | 非表示ランチャーで定期実行の黒画面とフォーカス移動を解消 |
 | [ISSUE-011](issue-011-bluetooth-battery-provider-coverage.md) | P2 | Open | Windowsが電池情報を出さないBluetooth機器の追加対応と実機確認 |
 

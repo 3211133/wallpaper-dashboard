@@ -5,7 +5,7 @@
 - 関連Issue: [ISSUE-005](../issues/issue-005-layout.md)、[ISSUE-004](../issues/issue-004-japanese-text.md)、[ISSUE-003](../issues/issue-003-data-sources.md)
 - 設計: [画像生成パイプライン](../docs/rendering-pipeline.md)
 - 詳細設計: [レイアウト v1](../docs/archive/calendar-layout-v1.md)、[データ v2](../docs/calendar-data-v2.md)
-- 画面ラフ: [プレゼンテーション1.png](../プレゼンテーション1.png)
+- 画面ラフ: [プレゼンテーション1.png](../docs/archive/プレゼンテーション1.png)
 - 着手条件: 時計更新の確認と定期実行のフォーカス問題を解消した後
 
 ## 目的
@@ -50,4 +50,4 @@
 - Windows GDIのYu Gothic UIを使い、フォントファイルを同梱せずに日本語を描画する。
 - 1920x1080と1024x768のプレビューで、日付またぎ、日本語、週の大小、予定の省略、ニュース欄に重なりがないことを目視確認した。
 - 新releaseは1分周期タスクから自然起動し、既定の空カレンダーを複数回生成・適用。壁紙読み戻し、必須ログ、Task Scheduler Last Result `0` を確認した。現行タスクは実データを未指定のため、天気・予定・ニュースにはプレースホルダーが出る。
-- 利用例は [calendar-data-v2.md](../docs/calendar-data-v2.md)、コマンドと実績は [implementation-command-log.md](../docs/implementation-command-log.md) のC-219〜C-238に記録した。
+- 利用例は [calendar-data-v2.md](../docs/calendar-data-v2.md)、コマンドと実績は [implementation-command-log.md](../docs/archive/implementation-command-log.md) のC-219〜C-238に記録した。

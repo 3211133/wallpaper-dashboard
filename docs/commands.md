@@ -82,6 +82,6 @@ Open-Meteoの天気予報とNHKニュースRSSを取得し、既定では `data/
 - 1024x768プレビュー生成：`cargo run --release --offline -- render --config examples/dashboard-4x3.ini --data examples/calendar-dashboard-data-v2.json --output target/calendar-preview-4x3.bmp`
 - レイアウト層の単体テスト：`cargo test --offline`
 
-`render` の既定出力画像は画像ビューアで確認できる。`update` は一回分のWindows壁紙更新を行い、Windowsが返す現在パスと生成BMPを照合する。
+`render` の既定出力画像は画像ビューアで確認できる。`update` は一回分のWindows壁紙更新を行い、Windowsが返す現在パスと生成画像を照合する。
 
 初期調査では管理された実行シェルやPowerShellヘルパーから壁紙API・Task Schedulerへのアクセスが拒否されたが、その後リリースアプリの `update` で壁紙適用とWindowsのパス読み戻し一致を確認した。定期タスクも登録済みで、`schedule-status` と `logs/wallpaper-dashboard.jsonl` の `wallpaper.update.skipped`、`wallpaper.apply.completed` / `wallpaper.apply.failed`、`command.completed` / `command.failed` から実行結果を確認できる。以前のPowerShellヘルパー実行依頼は不要。

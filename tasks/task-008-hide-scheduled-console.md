@@ -31,4 +31,4 @@ WSHはWindows標準のスクリプトホストで、この端末の `System32\ws
 - Task Scheduler Actionを `wscript.exe //B //NoLogo` と `tools/run-hidden-update.vbs` に変更した。VBScriptは作業フォルダーを設定し、既存CLIを `WScript.Shell.Run(..., 0, True)` で非表示・同期実行して子プロセスの終了コードを返す。手動CLIは変更していない。
 - 00:07:42〜00:22:43 JSTの自然周期起動で、壁紙生成・読み戻し・`command.completed exit_code=0` を複数回確認した。Task SchedulerはEnabled、直近Last Result `0`。
 - 75秒間のProcess API観察ではwscript/アプリのウィンドウと可視コンソールホストを検出しなかった。User32のフォアグラウンドHWNDも00:09:43の自然起動時に変化しなかった。
-- GUI自動化は使わず、User32/Process APIの読み取りと既存ログで確認した。コマンド・実測値は [implementation-command-log.md](../docs/implementation-command-log.md) のC-202〜C-218に記録した。
+- GUI自動化は使わず、User32/Process APIの読み取りと既存ログで確認した。コマンド・実測値は [implementation-command-log.md](../docs/archive/implementation-command-log.md) のC-202〜C-218に記録した。

@@ -13,7 +13,7 @@
 - HTML/CSSやSlintの全機能ではなく、意味要素と百分率の配置を持つ制限付きXMLを使う。
 - RustはXMLを検証し、版付きの読みやすいkey=value IRへ一度コンパイルする。
 - 毎回の更新はIRとJSON v2、システム時刻からBMPを描く。壁紙適用は既存経路を使う。
-- 仕様と進行は [TASK-010](../tasks/task-010-layout-source-compiler.md)、文法は [layout-source-v1.md](../docs/layout-source-v1.md) に記録する。
+- 仕様と進行は [TASK-010](../tasks/task-010-layout-source-compiler.md)、文法は [layout-source-v1.md](../docs/layout-source-v2.md) に記録する。
 
 ## 検討事項
 
@@ -30,7 +30,7 @@
 
 ## 実績
 
-- [レイアウトソース v1](../docs/layout-source-v1.md) を実装し、`compile-layout` がXMLを検証済みIRへ変換する。
+- [レイアウトソース v1](../docs/layout-source-v2.md) を実装し、`compile-layout` がXMLを検証済みIRへ変換する。
 - カレンダー描画は百分率の領域、配色、文字サイズをIRから使う。XML入力エラーはファイル名・行・列を含む。
 - `cargo test --offline` の9件、1920x1080/1024x768のプレビュー、JSON v1互換描画を確認した。
 - 定期タスクの自然起動で壁紙パス読み戻しとアプリ終了コード0を確認した（最終Releaseは02:11:43 JST）。Task Scheduler/CIMのLast Result照会はこの実行環境から拒否された。

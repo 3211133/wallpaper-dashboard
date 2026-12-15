@@ -367,6 +367,19 @@ mod tests {
     }
 
     #[test]
+    fn stale_follows_the_age_of_generated_at() {
+        let snapshot = |generated_at: &str, stale_after: u32| {
+            parse_data(&format!(
+                r#"{{"schema_version":2,"generated_at":"{generated_at}","stale_after_seconds":{stale_after},"days":[],"news":[]}}"#
+            ))
+            .unwrap()
+        };
+        assert!(snapshot("2000-01-01T00:00:00Z", 3600).stale);
+        assert!(!snapshot("2000-01-01T00:00:00Z", 0).stale, "0 turns STALE off");
+        assert!(!snapshot("2999-01-01T00:00:00Z", 3600).stale);
+    }
+
+    #[test]
     fn rejects_json_over_the_existing_size_limit() {
         let oversized = " ".repeat(MAX_DATA_BYTES as usize + 1);
         assert!(parse_data(&oversized)

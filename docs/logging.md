@@ -29,9 +29,9 @@
 
 次の処理イベントは通常モードでも記録する。
 
-- `wallpaper.apply.completed`（`INFO`）— Windowsが返す現在壁紙パスがBMPの絶対パスと一致した。`verified_path`を含める。
+- `wallpaper.apply.completed`（`INFO`）— Windowsが返す現在壁紙パスが出力画像の絶対パスと一致した。`verified_path`を含める。
 - `wallpaper.apply.failed`（`ERROR`）— 壁紙設定APIが拒否したか、読み戻したパスが一致しなかった。
-- `wallpaper.update.skipped`（`INFO`）— 正規化した描画モデルと描画形式版が前回と同じで、出力BMPのサイズ・更新時刻も一致し、Windowsの現在壁紙パスも出力BMPを指すため再描画・再適用を省略した。詳細に `render_model_unchanged=true verified_current_wallpaper=true` を含める。時刻経過でSTALE状態が変われば描画モデル署名も変わる。
+- `wallpaper.update.skipped`（`INFO`）— 正規化した描画モデルと描画形式版が前回と同じで、出力画像のサイズ・更新時刻も一致し、Windowsの現在壁紙パスも出力画像を指すため再描画・再適用を省略した。詳細に `render_model_unchanged=true verified_current_wallpaper=true` を含める。時刻経過でSTALE状態が変われば描画モデル署名も変わる。
 - `wallpaper.state.write.failed`（`ERROR`）— 適用後の重複実行防止用状態を書き込めなかった。壁紙適用自体の結果は別イベントで判定する。
 - `schedule.install.completed`、`schedule.status.completed`、`schedule.remove.completed`（`INFO`）— スケジュール操作が完了した。
 - `data.refresh.completed`（`INFO`）— 天気/ニュース取得とJSON v2の置換が完了した。`weather_days`, `news_items`, `output` のみを含め、見出し本文やAPIキーを記録しない。
@@ -52,6 +52,7 @@
 - アクティブログの上限は1 MiB（1,048,576 bytes）。次の1行を追加すると上限を超える場合、追加前にローテーションする。
 - 保存先は `wallpaper-dashboard.jsonl.1` から `.3`。`.3` を削除し、`.2`→`.3`、`.1`→`.2`、現行→`.1` の順に移動する。
 - 現行と最大3世代を保持する。ローテーション後に新しい現行ログへ追記する。
+- 毎分の壁紙更新と毎時のデータ更新が同時に書くことがあるため、サイズ確認・ローテーション・追記の間は名前付きミューテックス `Local\wallpaper-dashboard-log` を持つ。5秒待っても取れないときは、記録を失うよりはと、そのまま書く。2026-12-16に12プロセス同時実行で全行がJSONとして読めることを確認した。
 - ログディレクトリまたはファイルへ書けない場合、記録要件を満たせないため処理を開始せず、標準エラーで失敗を知らせる。
 
 ## 運用と安全性

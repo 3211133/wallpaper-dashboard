@@ -10,7 +10,7 @@
 Open-Meteo ──┐
              ├─ refresh-data（日次）─> calendar-dashboard-data-v2.json
 NHK RSS ─────┘                              │
-                                            └─ update（既存の定期実行）─> BMP/壁紙
+                                            └─ update（既存の定期実行）─> PNG/壁紙
 ```
 
 バッチはRust CLIの `refresh-data` として実装し、Windows同梱の `curl.exe` でHTTPSを呼び出す。APIキーはcurlのコマンド引数に置かず、プロセス間パイプで渡す。既存JSON parserを共有し、Cargo依存を増やさない。ログは既存のJSONL規格と必須イベントに従う。

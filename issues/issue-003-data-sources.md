@@ -7,8 +7,6 @@ JSON v1/v2を描画へ渡す共通provider境界はTASK-011で実装済み。初
 天気・ニュースの取得元をOpen-MeteoとNHKニュースRSSに決定し、[TASK-012](../tasks/task-012-weather-news-daily-batch.md)で実装した。RSSはAPIキー不要。fixture単体テスト、天気16日とニュース3件のライブJSON v2生成、日次Task Schedulerの登録/即時実行、壁紙タスクへのJSON接続とWindowsの壁紙パス読み戻し一致を確認した。設計・利用範囲・失敗時保持は[バッチ設計](../docs/weather-news-refresh-v1.md)を参照。
 
 - 状態: Done
-
-- 状態: Open
 - 優先度: P1
 - 発生元: 初期アーキテクチャ案
 
