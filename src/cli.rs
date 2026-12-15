@@ -19,7 +19,7 @@ type AppResult<T> = Result<T, Box<dyn Error>>;
 const DEFAULT_CONFIG: &str = "dashboard.ini";
 const DEFAULT_OUTPUT: &str = "wallpaper.bmp";
 const DEFAULT_LAYOUT_SOURCE: &str = "layouts/calendar-dashboard.xml";
-const DEFAULT_LAYOUT_IR: &str = "layouts/calendar-dashboard.ir";
+const DEFAULT_LAYOUT_IR: &str = "layouts/calendar-dashboard.compiled.xml";
 const DEFAULT_INTERVAL_MINUTES: u32 = 1;
 // Bump this when the same render model can produce different pixels.
 const RENDERER_FORMAT_VERSION: &str = "13";
@@ -29,6 +29,7 @@ struct Options {
     config: PathBuf,
     output: PathBuf,
     data: Option<PathBuf>,
+    layout: Option<PathBuf>,
 }
 
 struct RenderInputs {
@@ -183,11 +184,12 @@ pub fn run(args: &[String], logger: &mut Logger) -> AppResult<()> {
                     &options.config,
                     &options.output,
                     options.data.as_deref(),
+                    options.layout.as_deref(),
                     logger,
                 )?,
                 "update" => {
                     let inputs =
-                        read_render_inputs(&options.config, options.data.as_deref(), logger)?;
+                        read_render_inputs(&options.config, options.data.as_deref(), None, logger)?;
                     let fingerprint = update_fingerprint(&inputs);
                     if update_is_current(&options.output, &fingerprint)? {
                         logger.info(
@@ -541,19 +543,25 @@ fn render_command(
     config_path: &std::path::Path,
     output_path: &std::path::Path,
     data_path: Option<&std::path::Path>,
+    layout_path: Option<&std::path::Path>,
     logger: &mut Logger,
 ) -> AppResult<()> {
-    let inputs = read_render_inputs(config_path, data_path, logger)?;
+    let inputs = read_render_inputs(config_path, data_path, layout_path, logger)?;
     render_loaded_inputs(&inputs, output_path, logger)
 }
 
 fn read_render_inputs(
     config_path: &std::path::Path,
     data_path: Option<&std::path::Path>,
+    layout_path: Option<&std::path::Path>,
     logger: &mut Logger,
 ) -> AppResult<RenderInputs> {
-    logger.debug("layout.read.started", "reading compiled layout IR")?;
-    let (layout, layout_fingerprint) = layout_ir::read_file(Path::new(DEFAULT_LAYOUT_IR))?;
+    let layout_path = layout_path.unwrap_or(Path::new(DEFAULT_LAYOUT_IR));
+    logger.debug(
+        "layout.read.started",
+        &format!("reading layout {}", layout_path.display()),
+    )?;
+    let (layout, layout_fingerprint) = layout_ir::read_file(layout_path)?;
     logger.debug(
         "layout.read.completed",
         &format!(
@@ -649,6 +657,7 @@ fn parse_options(args: &[String], command: &str) -> AppResult<Options> {
     let mut config = PathBuf::from(DEFAULT_CONFIG);
     let mut output = PathBuf::from(DEFAULT_OUTPUT);
     let mut data = None;
+    let mut layout = None;
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
@@ -675,6 +684,15 @@ fn parse_options(args: &[String], command: &str) -> AppResult<Options> {
                     args.get(index).ok_or("--data requires a path")?,
                 ));
             }
+            "--layout" => {
+                if command != "render" {
+                    return Err("--layout is available only for render".into());
+                }
+                index += 1;
+                layout = Some(PathBuf::from(
+                    args.get(index).ok_or("--layout requires a path")?,
+                ));
+            }
             "-debug" | "--debug" => {}
             other => return Err(format!("unknown option '{other}'").into()),
         }
@@ -684,6 +702,7 @@ fn parse_options(args: &[String], command: &str) -> AppResult<Options> {
         config,
         output,
         data,
+        layout,
     })
 }
 
@@ -693,7 +712,7 @@ fn print_help() {
          Usage:\n\
            wallpaper-dashboard --help | --version\n\
            wallpaper-dashboard init [--config <path>] [-debug | --debug]\n\
-           wallpaper-dashboard render [--config <path>] [--output <path>] [--data <path>] [-debug | --debug]\n\
+           wallpaper-dashboard render [--config <path>] [--output <path>] [--data <path>] [--layout <xml>] [-debug | --debug]\n\
            wallpaper-dashboard update [--config <path>] [--output <path>] [--data <path>] [-debug | --debug]\n\
          wallpaper-dashboard install-schedule [--interval-minutes <1..1440>] [--config <path>] [--output <path>] [--data <path>] [-debug | --debug]\n\
          wallpaper-dashboard schedule-status\n\
@@ -705,7 +724,7 @@ fn print_help() {
          wallpaper-dashboard compile-layout\n\
          Defaults: --config {DEFAULT_CONFIG}, --output {DEFAULT_OUTPUT}\n\
          'compile-layout' compiles {DEFAULT_LAYOUT_SOURCE} into {DEFAULT_LAYOUT_IR}.\n\
-         'render' writes a BMP using the compiled layout. 'update' changes the Windows desktop wallpaper.\n\
+         'render' writes a BMP using the compiled layout; --layout previews an uncompiled XML. 'update' changes the Windows desktop wallpaper.\n\
          'install-schedule' registers periodic updates (default: every minute).\n\
          'refresh-data' fetches daily weather and news into JSON v2.\n\
          'install-data-schedule' registers the hidden daily data refresh task (default: 06:00).\n\
@@ -726,7 +745,7 @@ mod bluetooth_battery_fingerprint_tests {
     fn inputs(device_name: &str, percent: u8) -> RenderInputs {
         let config = read_config(Path::new("dashboard.ini")).expect("read config fixture");
         let (layout, layout_fingerprint) =
-            layout_ir::read_file(Path::new("layouts/calendar-dashboard.ir"))
+            layout_ir::read_file(Path::new("layouts/calendar-dashboard.compiled.xml"))
                 .expect("read layout fixture");
         RenderInputs {
             config,

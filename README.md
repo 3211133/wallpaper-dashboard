@@ -34,7 +34,7 @@ cargo run --release --offline -- remove-schedule
 
 タスクは登録時に使ったリリース実行ファイルと作業フォルダーを参照します。登録後はこのフォルダーや `target/release/wallpaper-dashboard.exe` を移動・削除しないでください。実行結果は `logs/wallpaper-dashboard.jsonl` で確認できます。
 
-レイアウトXMLを編集した後は、`compile-layout` を一度実行してIRを更新します。普段の `render` / `update` と定期タスクはコンパイル済みIRを読みます。レイアウト文法は [docs/layout-source-v1.md](docs/layout-source-v1.md) を参照してください。
+レイアウトは `<row>` / `<column>` の入れ子と `weight` の比率で書きます（例：上から 1:2:1:2）。XMLを編集したら `render --layout layouts/calendar-dashboard.xml --output target/preview.bmp` で確認し、`compile-layout` で確定します。普段の `render` / `update` と定期タスクは、確定版の `layouts/calendar-dashboard.compiled.xml` を読みます。文法は [docs/layout-source-v2.md](docs/layout-source-v2.md) を参照してください。
 
 JSONのカレンダーサンプルを表示する場合は次を実行します。
 
@@ -90,12 +90,12 @@ cargo run --release --offline -- render -debug
 - `src/data_provider.rs` — JSONファイル/データなしproviderと共有reader呼出。
 - `src/data_refresh.rs` — Open-Meteo/NHK RSSの応答をJSON v2へまとめる日次更新。
 - `src/rss.rs` — NHKニュースRSSから見出しを抽出する限定XML parser。
-- `src/layout_source.rs` / `src/layout_ir.rs` / `src/layout.rs` — 編集用XML、版付きIR、レイアウト値の検証。
-- `src/renderer.rs` — IRと表示データからBMP画像を描画・書き出し。
+- `src/layout_source.rs` / `src/layout_ir.rs` / `src/layout.rs` — レイアウトXMLの解析・検証、確定版の書き出し、行/列とweightによる領域計算。
+- `src/renderer.rs` — 計算済みの領域へ各部品と表示データを描画し、BMPを書き出し。
 - `src/scheduler.rs` — Windowsタスクスケジューラへの自動更新登録・照会・解除。
 - `src/wallpaper.rs` — Windows壁紙API。
 - `src/logging.rs` — JSONL出力、debug表示、ローテーション。
 
 ## 現在の範囲
 
-カレンダー画面は [XMLレイアウト](layouts/calendar-dashboard.xml) を `compile-layout` でIRへ変換してから描画します。ローカルJSON v2を使い、Windows GDIのYu Gothic UIで日本語を描きます。JSON v1の旧項目パネルも互換入力として残しています。天気とNHKニュースRSSの日次取得を実装し、Task Schedulerへ06:00更新と1分ごとの壁紙反映を登録済みです。外部カレンダー連携、任意フォント選択、個別モニター指定、静的背景画像キャッシュは未実装です。
+カレンダー画面は [XMLレイアウト](layouts/calendar-dashboard.xml) を `compile-layout` で確定してから描画します。ローカルJSON v2を使い、Windows GDIのYu Gothic UIで日本語を描きます。JSON v1の旧項目パネルも互換入力として残しています。天気とNHKニュースRSSの日次取得を実装し、Task Schedulerへ06:00更新と1分ごとの壁紙反映を登録済みです。外部カレンダー連携、任意フォント選択、個別モニター指定、静的背景画像キャッシュは未実装です。

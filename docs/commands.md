@@ -2,7 +2,7 @@
 
 更新日：2026-12-15
 
-レイアウトソースと中間表現の仕様は [layout-source-v1.md](layout-source-v1.md)。レイアウトXMLを編集したら、`render` / `update` より前に `compile-layout` を実行する。
+レイアウトの仕様は [layout-source-v2.md](layout-source-v2.md)。レイアウトXMLを編集したら、`render` / `update` より前に `compile-layout` を実行する。
 
 ## CLI
 
@@ -18,7 +18,7 @@
 
 `wallpaper-dashboard render [--config <path>] [--output <path>] [--data <path>] [-debug | --debug]`
 
-設定とコンパイル済みレイアウト `layouts/calendar-dashboard.ir` を読み、壁紙画像を生成する。既定の入出力は `dashboard.ini` と `wallpaper.bmp`。`--data` は任意で、JSON v1は従来の項目パネル、JSON v2はXMLレイアウトのカレンダー画面を描画する。デスクトップ設定は変更しない。
+設定と確定済みレイアウト `layouts/calendar-dashboard.compiled.xml` を読み、壁紙画像を生成する。既定の入出力は `dashboard.ini` と `wallpaper.bmp`。`--data` は任意で、JSON v1は従来の項目パネル、JSON v2はXMLレイアウトのカレンダー画面を描画する。`--layout <xml>` を付けると、確定前のレイアウトXMLを直接読んでプレビューできる（`render` のみ）。デスクトップ設定は変更しない。
 
 ### `update`
 
@@ -30,13 +30,13 @@
 
 `wallpaper-dashboard compile-layout`
 
-既定の `layouts/calendar-dashboard.xml` を検証し、`layouts/calendar-dashboard.ir` を生成する。XMLを編集した後に一度だけ実行する。書き込みに失敗しても既存IRを保つ。引数は受け付けない。
+既定の `layouts/calendar-dashboard.xml` を検証し、正規化した確定版 `layouts/calendar-dashboard.compiled.xml` を書き出す。1920×1080で領域が収まるかも確認する。XMLを編集した後に一度だけ実行する。書き込みに失敗しても既存の確定版を保つ。引数は受け付けない。
 
 ### `install-schedule`
 
 `wallpaper-dashboard install-schedule [--interval-minutes <1..1440>] [--config <path>] [--output <path>] [--data <path>] [-debug | --debug]`
 
-現在のWindowsユーザー向けに、自動壁紙更新タスクを登録する。既定は1分ごとの定期実行で、初回は登録から指定周期後。指定した間隔、設定、出力、任意のJSON入力を保存し、各回は既定のコンパイル済みIRを作業ディレクトリから読む。登録後はGUIや毎回の手動コマンドなしで実行する。別個のログオントリガーは作らない。タスクは対話トークンで動き、スリープ中に逃した実行を復帰後に補う。PC自体は起こさない。定期実行はWindows Script Hostから非表示・同期実行し、アプリのJSONLログと終了コードを維持する。手動CLIの標準出力・標準エラーには影響しない。
+現在のWindowsユーザー向けに、自動壁紙更新タスクを登録する。既定は1分ごとの定期実行で、初回は登録から指定周期後。指定した間隔、設定、出力、任意のJSON入力を保存し、各回は既定の確定済みレイアウトを作業ディレクトリから読む。登録後はGUIや毎回の手動コマンドなしで実行する。別個のログオントリガーは作らない。タスクは対話トークンで動き、スリープ中に逃した実行を復帰後に補う。PC自体は起こさない。定期実行はWindows Script Hostから非表示・同期実行し、アプリのJSONLログと終了コードを維持する。手動CLIの標準出力・標準エラーには影響しない。
 
 ### `schedule-status` と `remove-schedule`
 
@@ -69,7 +69,7 @@ Open-Meteoの天気予報とNHKニュースRSSを取得し、既定では `data/
 - ビルド：`cargo build --release --offline`
 - Rustコード整形：`cargo fmt --all`
 - 初期設定作成：`cargo run --release --offline -- init`
-- XMLレイアウトをIRへコンパイル：`cargo run --release --offline -- compile-layout`
+- XMLレイアウトを検証して確定：`cargo run --release --offline -- compile-layout`
 - 画像生成：`cargo run --release --offline -- render`
 - 壁紙適用：`cargo run --release --offline -- update`
 - ヘルプ：`cargo run --release --offline -- --help`

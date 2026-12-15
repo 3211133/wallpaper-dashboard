@@ -1,0 +1,95 @@
+# レイアウトソース v2
+
+更新日：2026-12-16 / 状態：実装済み（v1を置き換え）
+
+## 目的
+
+画面の配置・配色・文字サイズを、入れ子の行と列で書けるXMLとして定義する。v1は4部品の絶対座標（`x/y/width/height`）とカレンダー内部の固定配置しか書けなかった。そのため「上から1:2:1:2」のような比率の指定や、週の並べ替えにもRustの修正が必要だった。v2では次のように改めた。
+
+- `<row>`（左→右）と `<column>`（上→下）を入れ子にして配置する。
+- 子要素は `weight` の比で親の空きを分け合う。座標を手で計算しなくてよい。
+- 今週・来週・再来週はそれぞれ独立した `<week>` 部品にする。カレンダー内部の配置もXMLで決める。
+- 隙間と余白は `gap` と `padding` で書く。描画コードの中には持たない。
+
+```text
+layouts/calendar-dashboard.xml          編集する元ファイル
+        │ compile-layout（検証して確定）
+        ▼
+layouts/calendar-dashboard.compiled.xml 正規化したXML（render / update / 定期タスクが読む）
+        │ + JSON v2 + 現在時刻 + Bluetooth残量
+        ▼
+wallpaper.bmp
+```
+
+編集途中のXMLが定期タスクに読まれないよう、確定版（compiled）を分けて残す。確定版は同じXML文法で、省略した既定値もすべて書き出した正規化済みの形にする。直接編集しない。
+
+確定する前の確認には、XMLを直接指定してプレビューする。
+
+```powershell
+cargo run --release --offline -- render --layout layouts/calendar-dashboard.xml --output target/preview.bmp
+```
+
+## 文法
+
+```xml
+<wallpaper version="2" background="#111827" panel="#1D2839" accent="#55C2A3"
+           text="#F0F5FA" muted="#9BAABE" padding="3.00%" gap="1.50%">
+  <row weight="1" gap="1.00%">
+    <battery weight="3" font-size="2.50%" />
+    <clock date-size="2.00%" time-size="8.50%" />
+  </row>
+  <week weight="2" offset="0" title-size="2.10%" date-size="1.60%" detail-size="1.40%" />
+  <row weight="1" gap="1.00%">
+    <week offset="1" title-size="1.40%" date-size="1.10%" detail-size="0.90%" />
+    <week offset="2" title-size="1.40%" date-size="1.10%" detail-size="0.90%" />
+  </row>
+  <news weight="2" title="ニュース" font-size="1.60%" max-items="3" />
+</wallpaper>
+```
+
+この例では上から順に、上段（電池と時計）・今週・来週と再来週・ニュースの高さが 1:2:1:2 になる。
+
+### 配置のルール
+
+- `<wallpaper>` は縦並びの `<column>` として扱う。
+- 親は `padding` を四辺から引き、子どうしの間に `gap` を置く。残りの長さを子の `weight` の比で分ける。交差方向（rowなら高さ、columnなら幅）は親いっぱいに広げる。
+- 端数は累積で丸め、子の合計が親の空きとちょうど一致するようにする。
+- `gap`、`padding`、`*-size` の百分率は、すべて**画面の高さ**に対する割合とする。縦と横で同じ見た目の間隔になる。小数点以下2桁まで書ける。
+
+### 要素
+
+| 要素 | 属性 | 内容 |
+|---|---|---|
+| `wallpaper` | `version="2"`、`background` `panel` `accent` `text` `muted`（必須の色）、`padding`、`gap` | ルート。縦並び |
+| `row` / `column` | `weight`、`gap`、`padding` | 子要素を横／縦に並べる。子は1つ以上必要 |
+| `spacer` | `weight` | 何も描かない空き |
+| `battery` | `weight`、`font-size` | 接続中Bluetooth機器の電池残量。機器がなければ何も描かない |
+| `clock` | `weight`、`date-size`、`time-size` | 日付と時刻を右寄せで表示する |
+| `week` | `weight`、`offset`（0=今週, 1=来週, 2=再来週）、`title-size`、`date-size`、`detail-size`、`max-events` | 月曜始まりの1週間7日分。`max-events` の既定は今週2件、それ以外1件 |
+| `news` | `weight`、`title`、`font-size`、`max-items`（1〜3） | JSON v2の見出しと天気の出典 |
+
+値の範囲：`weight` は1〜1000の整数（既定1）、`gap`・`padding` は0〜20%（既定0%）、文字サイズは0.25〜10%、`max-events` は0〜5。
+
+同じ部品を複数置いてもよく、置かない部品は描画しない。
+
+### 拒否するもの
+
+未知の要素と属性、重複した属性、閉じタグの不一致、部品要素の中の子要素、空の `row`/`column`、テキストノード、DTD、処理命令、属性の単引用符は受け付けない。入れ子は8段まで、要素数は64個まで、ファイルは256 KiB以下とする。エラーにはファイル名と行・列を付ける。
+
+`padding` や `gap` が大きすぎて子に1ピクセルも残らない場合は、`wallpaper > row[1] > week[2]` のように要素の位置を示して失敗する。`compile-layout` はこの確認を1920×1080で行う。`render` と `update` は実際の出力サイズで行う。
+
+`version="1"` のファイルは、v2への書き換えを案内するエラーにする。
+
+## v1からの移行
+
+| v1 | v2 |
+|---|---|
+| `header`（実際には電池残量だけを表示していた。`subtitle-size` は未使用） | `battery font-size` |
+| `calendar` の `current-week-share` / `future-week-share` | `week` 要素3つと、それを囲む `row`/`column` の `weight` |
+| `calendar` の `*-current` / `*-future` 文字サイズ | 各 `week` の `title-size` / `date-size` / `detail-size` |
+| 各要素の `x/y/width/height` | `weight`、`gap`、`padding` |
+| `layouts/calendar-dashboard.ir`（key=value形式） | `layouts/calendar-dashboard.compiled.xml` |
+
+## 境界
+
+日付計算、各部品の中の文字配置と切り詰め、状態色、フォント描画、BMP書き出しはRust側の責務とする。データの取得と適用の境界は v1 と変わらない（[data-provider-v1.md](data-provider-v1.md)、[rendering-pipeline.md](rendering-pipeline.md)）。

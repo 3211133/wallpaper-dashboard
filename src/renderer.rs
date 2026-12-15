@@ -2,7 +2,7 @@ use crate::calendar::{current_three_weeks, CalendarDate};
 use crate::clock::LocalDateTime;
 use crate::config::Config;
 use crate::data::{CalendarSnapshot, DataItem, DataSnapshot, ItemState};
-use crate::layout::{Layout, PixelRegion};
+use crate::layout::{ClockLayout, Layout, NewsLayout, NodeKind, PixelRegion, WeekLayout};
 use std::error::Error;
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
@@ -246,32 +246,70 @@ fn render_calendar_bmp(
     let mut canvas = Canvas::new(config.width, config.height, layout.background);
     let width = config.width as i32;
     let height = config.height as i32;
-    let header_region = layout.header.region.pixels(config.width, config.height);
-    let clock_region = layout.clock.region.pixels(config.width, config.height);
-    let calendar_region = layout.calendar.region.pixels(config.width, config.height);
-    let news_region = layout.news.region.pixels(config.width, config.height);
+    let placed = layout.resolve(config.width, config.height)?;
     let padding = (height / 100).clamp(4, 10);
+    let today = CalendarDate {
+        year: clock.year,
+        month: clock.month as u8,
+        day: clock.day as u8,
+    };
+    let dates = current_three_weeks(today);
 
     canvas.rect(0, 0, width, (height / 180).max(4), layout.accent);
-    let title_font = percentage_pixels(layout.header.title_size, height);
-    let clock_scale = (percentage_pixels(layout.clock.time_size, height) / 7).max(1);
-    let date_scale = (percentage_pixels(layout.clock.date_size, height) / 7).max(1);
-    let clock_y = clock_region.y + padding;
-    let clock_left = clock_region.x + padding;
-    let clock_right = clock_region.x + clock_region.width - padding;
+    for item in &placed {
+        let region = item.region;
+        match item.kind {
+            NodeKind::Battery(battery) => draw_bluetooth_battery_header(
+                &mut canvas,
+                region,
+                width,
+                padding,
+                layout,
+                percentage_pixels(battery.font_size, height),
+                bluetooth_batteries,
+            )?,
+            NodeKind::Clock(clock_layout) => {
+                draw_clock(&mut canvas, region, padding, layout, clock_layout, clock, height)
+            }
+            NodeKind::Week(week) => draw_week(
+                &mut canvas,
+                region,
+                padding,
+                layout,
+                week,
+                &dates,
+                today,
+                calendar,
+                height,
+            )?,
+            NodeKind::News(news) => {
+                draw_news(&mut canvas, region, padding, layout, news, calendar, height)?
+            }
+            NodeKind::Stack(_) | NodeKind::Spacer => {}
+        }
+    }
+
+    write_bmp_atomic(&canvas, path)
+}
+
+fn draw_clock(
+    canvas: &mut Canvas,
+    region: PixelRegion,
+    padding: i32,
+    layout: &Layout,
+    clock_layout: &ClockLayout,
+    clock: LocalDateTime,
+    canvas_height: i32,
+) {
+    let clock_scale = (percentage_pixels(clock_layout.time_size, canvas_height) / 7).max(1);
+    let date_scale = (percentage_pixels(clock_layout.date_size, canvas_height) / 7).max(1);
+    let clock_y = region.y + padding;
+    let clock_left = region.x + padding;
+    let clock_right = region.x + region.width - padding;
     let date = clock.date_label();
     let time = clock.time_label();
     let date_x = (clock_right - date.chars().count() as i32 * 6 * date_scale).max(clock_left);
     let time_x = (clock_right - time.chars().count() as i32 * 6 * clock_scale).max(clock_left);
-    draw_bluetooth_battery_header(
-        &mut canvas,
-        header_region,
-        width,
-        padding,
-        layout,
-        title_font,
-        bluetooth_batteries,
-    )?;
     canvas.text(date_x, clock_y, &date, date_scale, layout.muted);
     canvas.text(
         time_x,
@@ -280,184 +318,119 @@ fn render_calendar_bmp(
         clock_scale,
         layout.text,
     );
+}
 
-    let today = CalendarDate {
-        year: clock.year,
-        month: clock.month as u8,
-        day: clock.day as u8,
-    };
-    let dates = current_three_weeks(today);
-    let week_regions = calendar_week_regions(
-        calendar_region,
-        layout.calendar.current_week_share,
-        layout.calendar.future_week_share,
-    );
+#[allow(clippy::too_many_arguments)]
+fn draw_week(
+    canvas: &mut Canvas,
+    week_region: PixelRegion,
+    padding: i32,
+    layout: &Layout,
+    week: &WeekLayout,
+    dates: &[CalendarDate],
+    today: CalendarDate,
+    calendar: Option<&CalendarSnapshot>,
+    canvas_height: i32,
+) -> AppResult<()> {
     let week_names = ["今週", "来週", "再来週"];
+    let week_index = usize::from(week.offset);
+    let is_current_week = week_index == 0;
+    let row_height = week_region.height.max(1);
+    let column_gap = (week_region.width / 240).clamp(4, 12);
+    let column_width = ((week_region.width - column_gap * 6).max(7) / 7).max(1);
+    let first_date = dates[week_index * 7];
+    let last_date = dates[week_index * 7 + 6];
+    let row_font = percentage_pixels(week.title_size, canvas_height);
+    let date_font = percentage_pixels(week.date_size, canvas_height);
+    let info_font = percentage_pixels(week.detail_size, canvas_height);
+    let label_height = row_font + padding;
+    let stale = is_current_week && calendar.is_some_and(|snapshot| snapshot.stale);
+    let mut title = format!(
+        "{}  {:02}/{:02}〜{:02}/{:02}",
+        week_names[week_index],
+        first_date.month,
+        first_date.day,
+        last_date.month,
+        last_date.day
+    );
+    if stale {
+        title.push_str("　・データが古い");
+    }
+    canvas.system_text(
+        week_region.x,
+        week_region.y,
+        week_region.width,
+        row_font,
+        if stale { [240, 177, 70] } else { layout.accent },
+        &title,
+    )?;
 
-    for week_index in 0..3 {
-        let week_region = week_regions[week_index];
-        let row_height = week_region.height.max(1);
-        let column_gap = (week_region.width / 240).clamp(4, 12);
-        let column_width = ((week_region.width - column_gap * 6).max(7) / 7).max(1);
-        let first_date = dates[week_index * 7];
-        let last_date = dates[week_index * 7 + 6];
-        let row_font = if week_index == 0 {
-            percentage_pixels(layout.calendar.week_title_size_current, height)
+    let cell_y = week_region.y + label_height;
+    let cell_height = (row_height - label_height - padding / 2).max(1);
+    for column in 0..7 {
+        let date = dates[week_index * 7 + column];
+        let x = week_region.x + column as i32 * (column_width + column_gap);
+        let day = calendar.and_then(|snapshot| snapshot.days.iter().find(|entry| entry.date == date));
+        let is_today = date == today;
+        let cell_color = if is_today {
+            [39, 62, 69]
+        } else if is_current_week {
+            layout.panel
         } else {
-            percentage_pixels(layout.calendar.week_title_size_future, height)
+            [25, 35, 50]
         };
-        let date_font = if week_index == 0 {
-            percentage_pixels(layout.calendar.date_size_current, height)
-        } else {
-            percentage_pixels(layout.calendar.date_size_future, height)
+        canvas.rect(x, cell_y, column_width, cell_height, cell_color);
+        canvas.rect(
+            x,
+            cell_y,
+            column_width,
+            if is_today { 3 } else { 1 },
+            if is_today { layout.accent } else { layout.muted },
+        );
+
+        let text_x = x + padding;
+        let text_width = (column_width - padding * 2).max(1);
+        let mut text_y = cell_y + padding;
+        let text_bottom = cell_y + cell_height - padding;
+        let main_color = if date < today { layout.muted } else { layout.text };
+        let day_label = format!("{:02}/{:02}（{}）", date.month, date.day, date.weekday_label());
+        let mut line = |canvas: &mut Canvas, font: i32, color: [u8; 3], text: &str| {
+            draw_calendar_line(canvas, text_x, &mut text_y, text_width, text_bottom, font, color, text)
         };
-        let info_font = if week_index == 0 {
-            percentage_pixels(layout.calendar.detail_size_current, height)
-        } else {
-            percentage_pixels(layout.calendar.detail_size_future, height)
-        };
-        let label_height = row_font + padding;
-        let title = if week_index == 0 && calendar.is_some_and(|snapshot| snapshot.stale) {
-            format!(
-                "{}  {:02}/{:02}〜{:02}/{:02}　・データが古い",
-                week_names[week_index],
-                first_date.month,
-                first_date.day,
-                last_date.month,
-                last_date.day
-            )
-        } else {
-            format!(
-                "{}  {:02}/{:02}〜{:02}/{:02}",
-                week_names[week_index],
-                first_date.month,
-                first_date.day,
-                last_date.month,
-                last_date.day
-            )
-        };
-        canvas.system_text(
-            week_region.x,
-            week_region.y,
-            week_region.width,
-            row_font,
-            if week_index == 0 && calendar.is_some_and(|snapshot| snapshot.stale) {
-                [240, 177, 70]
-            } else {
-                layout.accent
-            },
-            &title,
-        )?;
+        line(canvas, date_font, main_color, &day_label)?;
 
-        let cell_y = week_region.y + label_height;
-        let cell_height = (row_height - label_height - padding / 2).max(1);
-        for column in 0..7 {
-            let date = dates[week_index * 7 + column];
-            let x = week_region.x + column as i32 * (column_width + column_gap);
-            let day =
-                calendar.and_then(|snapshot| snapshot.days.iter().find(|entry| entry.date == date));
-            let is_today = date == today;
-            let cell_color = if is_today {
-                [39, 62, 69]
-            } else if week_index == 0 {
-                layout.panel
-            } else {
-                [25, 35, 50]
-            };
-            canvas.rect(x, cell_y, column_width, cell_height, cell_color);
-            canvas.rect(
-                x,
-                cell_y,
-                column_width,
-                if is_today { 3 } else { 1 },
-                if is_today {
-                    layout.accent
-                } else {
-                    layout.muted
-                },
-            );
+        let weather = day
+            .and_then(|entry| entry.weather.as_deref())
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or("天気なし");
+        line(canvas, info_font, layout.accent, weather)?;
 
-            let text_x = x + padding;
-            let text_width = (column_width - padding * 2).max(1);
-            let mut text_y = cell_y + padding;
-            let text_bottom = cell_y + cell_height - padding;
-            let past = date < today;
-            let main_color = if past { layout.muted } else { layout.text };
-            let day_label = format!(
-                "{:02}/{:02}（{}）",
-                date.month,
-                date.day,
-                date.weekday_label()
-            );
-            draw_calendar_line(
-                &mut canvas,
-                text_x,
-                &mut text_y,
-                text_width,
-                text_bottom,
-                date_font,
-                main_color,
-                &day_label,
-            )?;
-
-            let weather = day
-                .and_then(|entry| entry.weather.as_deref())
-                .filter(|value| !value.trim().is_empty())
-                .unwrap_or("天気なし");
-            draw_calendar_line(
-                &mut canvas,
-                text_x,
-                &mut text_y,
-                text_width,
-                text_bottom,
-                info_font,
-                layout.accent,
-                weather,
-            )?;
-
-            let max_events = if week_index == 0 { 2 } else { 1 };
-            match day {
-                Some(entry) if !entry.events.is_empty() => {
-                    for event in entry.events.iter().take(max_events) {
-                        draw_calendar_line(
-                            &mut canvas,
-                            text_x,
-                            &mut text_y,
-                            text_width,
-                            text_bottom,
-                            info_font,
-                            layout.text,
-                            event,
-                        )?;
-                    }
-                    let hidden_count = entry.events.len().saturating_sub(max_events);
-                    if hidden_count > 0 {
-                        draw_calendar_line(
-                            &mut canvas,
-                            text_x,
-                            &mut text_y,
-                            text_width,
-                            text_bottom,
-                            info_font,
-                            layout.muted,
-                            &format!("ほか{hidden_count}件"),
-                        )?;
-                    }
+        let max_events = usize::from(week.max_events);
+        match day {
+            Some(entry) if !entry.events.is_empty() => {
+                for event in entry.events.iter().take(max_events) {
+                    line(canvas, info_font, layout.text, event)?;
                 }
-                _ => draw_calendar_line(
-                    &mut canvas,
-                    text_x,
-                    &mut text_y,
-                    text_width,
-                    text_bottom,
-                    info_font,
-                    layout.muted,
-                    "予定なし",
-                )?,
+                let hidden_count = entry.events.len().saturating_sub(max_events);
+                if hidden_count > 0 {
+                    line(canvas, info_font, layout.muted, &format!("ほか{hidden_count}件"))?;
+                }
             }
+            _ => line(canvas, info_font, layout.muted, "予定なし")?,
         }
     }
+    Ok(())
+}
 
+fn draw_news(
+    canvas: &mut Canvas,
+    news_region: PixelRegion,
+    padding: i32,
+    layout: &Layout,
+    news: &NewsLayout,
+    calendar: Option<&CalendarSnapshot>,
+    canvas_height: i32,
+) -> AppResult<()> {
     canvas.rect(
         news_region.x,
         news_region.y,
@@ -469,10 +442,10 @@ fn render_calendar_bmp(
         news_region.x,
         news_region.y,
         news_region.width,
-        (height / 540).max(2),
+        (canvas_height / 540).max(2),
         layout.accent,
     );
-    let news_font = percentage_pixels(layout.news.font_size, height);
+    let news_font = percentage_pixels(news.font_size, canvas_height);
     let weather_attribution = calendar.and_then(|snapshot| snapshot.weather_attribution.as_deref());
     let attribution_font = (news_font * 2 / 3).max(8);
     let attribution_height = if weather_attribution.is_some() {
@@ -490,7 +463,7 @@ fn render_calendar_bmp(
         news_width,
         news_font,
         layout.accent,
-        &layout.news.title,
+        &news.title,
     )?;
     news_text_y += news_font + padding;
     let headlines = calendar
@@ -508,7 +481,7 @@ fn render_calendar_bmp(
             )?;
         }
     } else {
-        for headline in headlines.iter().take(layout.news.max_items) {
+        for headline in headlines.iter().take(news.max_items) {
             if news_text_y + news_font + 8 > news_content_bottom {
                 break;
             }
@@ -534,50 +507,7 @@ fn render_calendar_bmp(
             attribution,
         )?;
     }
-
-    write_bmp_atomic(&canvas, path)
-}
-
-fn calendar_week_regions(
-    calendar: PixelRegion,
-    current_week_share: u32,
-    future_week_share: u32,
-) -> [PixelRegion; 3] {
-    let calendar_height = calendar.height.max(2);
-    let current_week_height = ((calendar_height * current_week_share as i32 + 5_000) / 10_000)
-        .clamp(1, calendar_height - 1);
-    let remaining_height = (calendar_height - current_week_height).max(1);
-    let future_height = if u64::from(current_week_share) + u64::from(future_week_share) == 10_000 {
-        remaining_height
-    } else {
-        ((calendar_height * future_week_share as i32 + 5_000) / 10_000).clamp(1, remaining_height)
-    };
-    let future_y = calendar.y + calendar_height - future_height;
-    let future_gap = (calendar.width / 180).clamp(6, 16);
-    let future_width = (calendar.width - future_gap).max(2);
-    let next_week_width = future_width / 2;
-    let following_week_width = future_width - next_week_width;
-
-    [
-        PixelRegion {
-            x: calendar.x,
-            y: calendar.y,
-            width: calendar.width,
-            height: current_week_height,
-        },
-        PixelRegion {
-            x: calendar.x,
-            y: future_y,
-            width: next_week_width,
-            height: future_height,
-        },
-        PixelRegion {
-            x: calendar.x + next_week_width + future_gap,
-            y: future_y,
-            width: following_week_width,
-            height: future_height,
-        },
-    ]
+    Ok(())
 }
 
 fn draw_bluetooth_battery_header(
@@ -725,7 +655,7 @@ fn battery_header_lines(
 
 #[cfg(test)]
 mod bluetooth_battery_tests {
-    use super::{battery_fill_color, battery_header_lines, calendar_week_regions, render_bmp};
+    use super::{battery_fill_color, battery_header_lines, render_bmp};
     use crate::bluetooth_battery::BluetoothBattery;
     use crate::clock::now_local;
     use crate::config::read_config;
@@ -777,42 +707,13 @@ mod bluetooth_battery_tests {
     }
 
     #[test]
-    fn future_weeks_use_remaining_height_and_split_width() {
-        let calendar = crate::layout::PixelRegion {
-            x: 10,
-            y: 20,
-            width: 1000,
-            height: 600,
-        };
-        let [current, next, following] = calendar_week_regions(calendar, 6_667, 3_333);
-
-        assert_eq!(
-            (current.x, current.y, current.width, current.height),
-            (10, 20, 1000, 400)
-        );
-        assert_eq!(next.y, 420);
-        assert_eq!(next.y, following.y);
-        assert_eq!(next.height, 200);
-        assert_eq!(following.height, 200);
-        assert_eq!(current.y + current.height, next.y);
-        assert_eq!(next.y + next.height, calendar.y + calendar.height);
-        let current_area = current.width * current.height;
-        let future_area = next.width * next.height;
-        assert!((current_area as f32 / future_area as f32 - 4.0).abs() < 0.05);
-        assert_eq!(next.width, following.width);
-        assert_eq!(next.x, calendar.x);
-        assert!(following.x > next.x + next.width);
-        assert_eq!(following.x + following.width, calendar.x + calendar.width);
-    }
-
-    #[test]
     fn optional_preview_uses_sample_headphones_and_keyboard() {
         let Ok(output_path) = env::var("WALLPAPER_DASHBOARD_BATTERY_PREVIEW") else {
             return;
         };
         let output_path = PathBuf::from(output_path);
         let config = read_config(Path::new("dashboard.ini")).expect("read dashboard config");
-        let (layout, _) = layout_ir::read_file(Path::new("layouts/calendar-dashboard.ir"))
+        let (layout, _) = layout_ir::read_file(Path::new("layouts/calendar-dashboard.compiled.xml"))
             .expect("read compiled layout");
         render_bmp(
             &config,

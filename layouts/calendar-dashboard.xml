@@ -1,25 +1,30 @@
-<!-- Percentages describe the full output canvas. Edit this source, then run compile-layout. -->
+<!--
+  Layout v2. Edit this file, then run compile-layout.
+  - <row> places children left to right, <column> top to bottom.
+    <wallpaper> itself is a column.
+  - weight="n" shares the parent's space by ratio (default 1).
+    Example: weights 1, 2, 1, 2 give heights of 1/6, 2/6, 1/6, 2/6.
+  - gap / padding / *-size are percentages of the canvas height.
+  - Components: battery, clock, week (offset 0 = this week, 1 = next,
+    2 = the week after), news, spacer (empty space).
+-->
 <wallpaper
-    version="1"
+    version="2"
     background="#111827"
     panel="#1D2839"
     accent="#55C2A3"
     text="#F0F5FA"
-    muted="#9BAABE">
-  <header x="2.50%" y="3.00%" width="68.00%" height="15.00%" title-size="2.50%" subtitle-size="1.50%" />
-  <clock x="73.50%" y="3.00%" width="24.00%" height="15.00%" date-size="2.00%" time-size="8.50%" />
-  <calendar
-      x="2.50%"
-      y="21.00%"
-      width="95.00%"
-      height="61.00%"
-      current-week-share="66.67%"
-      future-week-share="33.33%"
-      week-title-size-current="2.10%"
-      week-title-size-future="1.40%"
-      date-size-current="1.60%"
-      date-size-future="1.10%"
-      detail-size-current="1.40%"
-      detail-size-future="0.90%" />
-  <news x="2.50%" y="83.00%" width="95.00%" height="14.00%" title="ニュース" font-size="1.60%" max-items="3" />
+    muted="#9BAABE"
+    padding="3.00%"
+    gap="1.50%">
+  <row weight="15" gap="1.00%">
+    <battery weight="3" font-size="2.50%" />
+    <clock weight="1" date-size="2.00%" time-size="8.50%" />
+  </row>
+  <week weight="41" offset="0" title-size="2.10%" date-size="1.60%" detail-size="1.40%" />
+  <row weight="20" gap="1.00%">
+    <week offset="1" title-size="1.40%" date-size="1.10%" detail-size="0.90%" />
+    <week offset="2" title-size="1.40%" date-size="1.10%" detail-size="0.90%" />
+  </row>
+  <news weight="14" title="ニュース" font-size="1.60%" max-items="3" />
 </wallpaper>

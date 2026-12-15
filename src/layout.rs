@@ -1,45 +1,7 @@
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Region {
-    pub x: u32,
-    pub y: u32,
-    pub width: u32,
-    pub height: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HeaderLayout {
-    pub region: Region,
-    pub title_size: u32,
-    pub subtitle_size: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ClockLayout {
-    pub region: Region,
-    pub date_size: u32,
-    pub time_size: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CalendarLayout {
-    pub region: Region,
-    pub current_week_share: u32,
-    pub future_week_share: u32,
-    pub week_title_size_current: u32,
-    pub week_title_size_future: u32,
-    pub date_size_current: u32,
-    pub date_size_future: u32,
-    pub detail_size_current: u32,
-    pub detail_size_future: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NewsLayout {
-    pub region: Region,
-    pub title: String,
-    pub font_size: u32,
-    pub max_items: usize,
-}
+//! Layout tree: nested rows/columns whose children share space by weight.
+//!
+//! All lengths (gap, padding, font sizes) are basis points (1/100 %) of the
+//! canvas height, so spacing stays visually uniform in both directions.
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
@@ -48,13 +10,69 @@ pub struct Layout {
     pub accent: [u8; 3],
     pub text: [u8; 3],
     pub muted: [u8; 3],
-    pub header: HeaderLayout,
-    pub clock: ClockLayout,
-    pub calendar: CalendarLayout,
-    pub news: NewsLayout,
+    /// The `<wallpaper>` element itself, always a column.
+    pub root: Stack,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    Row,
+    Column,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stack {
+    pub direction: Direction,
+    pub gap: u32,
+    pub padding: u32,
+    pub children: Vec<Node>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Node {
+    pub weight: u32,
+    pub kind: NodeKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NodeKind {
+    Stack(Stack),
+    Spacer,
+    Battery(BatteryLayout),
+    Clock(ClockLayout),
+    Week(WeekLayout),
+    News(NewsLayout),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BatteryLayout {
+    pub font_size: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClockLayout {
+    pub date_size: u32,
+    pub time_size: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WeekLayout {
+    /// 0 = this week, 1 = next week, 2 = the week after.
+    pub offset: u8,
+    pub title_size: u32,
+    pub date_size: u32,
+    pub detail_size: u32,
+    pub max_events: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewsLayout {
+    pub title: String,
+    pub font_size: u32,
+    pub max_items: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PixelRegion {
     pub x: i32,
     pub y: i32,
@@ -62,95 +80,124 @@ pub struct PixelRegion {
     pub height: i32,
 }
 
-impl Region {
-    pub fn pixels(&self, canvas_width: u32, canvas_height: u32) -> PixelRegion {
-        let x = scale(self.x, canvas_width);
-        let y = scale(self.y, canvas_height);
-        let right = scale(self.x + self.width, canvas_width);
-        let bottom = scale(self.y + self.height, canvas_height);
-        PixelRegion {
-            x: x as i32,
-            y: y as i32,
-            width: (right - x).max(1) as i32,
-            height: (bottom - y).max(1) as i32,
+/// A drawable component with the pixel region the tree assigned to it.
+#[derive(Debug, Clone, Copy)]
+pub struct Placed<'a> {
+    pub kind: &'a NodeKind,
+    pub region: PixelRegion,
+}
+
+impl Layout {
+    /// Splits the canvas into component regions. Fails when padding and gaps
+    /// leave a child without at least one pixel.
+    pub fn resolve(&self, width: u32, height: u32) -> Result<Vec<Placed<'_>>, String> {
+        let canvas = PixelRegion {
+            x: 0,
+            y: 0,
+            width: width as i32,
+            height: height as i32,
+        };
+        let mut placed = Vec::new();
+        place(&self.root, canvas, height, "wallpaper", &mut placed)?;
+        Ok(placed)
+    }
+}
+
+fn place<'a>(
+    stack: &'a Stack,
+    region: PixelRegion,
+    canvas_height: u32,
+    path: &str,
+    placed: &mut Vec<Placed<'a>>,
+) -> Result<(), String> {
+    if stack.children.is_empty() {
+        return Ok(());
+    }
+    let padding = length_pixels(stack.padding, canvas_height);
+    let gap = length_pixels(stack.gap, canvas_height);
+    let inner = PixelRegion {
+        x: region.x + padding,
+        y: region.y + padding,
+        width: region.width - padding * 2,
+        height: region.height - padding * 2,
+    };
+    let count = stack.children.len() as i32;
+    let main = match stack.direction {
+        Direction::Row => inner.width,
+        Direction::Column => inner.height,
+    };
+    let available = main - gap * (count - 1);
+    if inner.width < 1 || inner.height < 1 || available < count {
+        return Err(format!(
+            "{path}: padding and gap leave no room for its {count} child element(s)"
+        ));
+    }
+
+    let total_weight: u64 = stack
+        .children
+        .iter()
+        .map(|child| u64::from(child.weight))
+        .sum();
+    let mut cumulative_weight = 0u64;
+    let mut start = 0i32;
+    for (index, child) in stack.children.iter().enumerate() {
+        cumulative_weight += u64::from(child.weight);
+        // Cumulative rounding keeps the total exact and the ratios stable.
+        let end = ((available as u64 * cumulative_weight + total_weight / 2) / total_weight) as i32;
+        let size = end - start;
+        let child_path = format!("{path} > {}[{}]", child.kind.element_name(), index + 1);
+        if size < 1 {
+            return Err(format!("{child_path}: weight leaves no room at this size"));
+        }
+        let offset = start + gap * index as i32;
+        let child_region = match stack.direction {
+            Direction::Row => PixelRegion {
+                x: inner.x + offset,
+                y: inner.y,
+                width: size,
+                height: inner.height,
+            },
+            Direction::Column => PixelRegion {
+                x: inner.x,
+                y: inner.y + offset,
+                width: inner.width,
+                height: size,
+            },
+        };
+        match &child.kind {
+            NodeKind::Stack(child_stack) => {
+                place(child_stack, child_region, canvas_height, &child_path, placed)?
+            }
+            NodeKind::Spacer => {}
+            kind => placed.push(Placed {
+                kind,
+                region: child_region,
+            }),
+        }
+        start = end;
+    }
+    Ok(())
+}
+
+impl NodeKind {
+    pub fn element_name(&self) -> &'static str {
+        match self {
+            NodeKind::Stack(stack) => match stack.direction {
+                Direction::Row => "row",
+                Direction::Column => "column",
+            },
+            NodeKind::Spacer => "spacer",
+            NodeKind::Battery(_) => "battery",
+            NodeKind::Clock(_) => "clock",
+            NodeKind::Week(_) => "week",
+            NodeKind::News(_) => "news",
         }
     }
 }
 
-impl Layout {
-    pub fn validate(&self) -> Result<(), String> {
-        let regions = [
-            ("header", &self.header.region),
-            ("clock", &self.clock.region),
-            ("calendar", &self.calendar.region),
-            ("news", &self.news.region),
-        ];
-        for (name, region) in regions {
-            validate_region(name, region)?;
-        }
-
-        for left in 0..regions.len() {
-            for right in left + 1..regions.len() {
-                if overlaps(regions[left].1, regions[right].1) {
-                    return Err(format!(
-                        "<{}> overlaps <{}>",
-                        regions[left].0, regions[right].0
-                    ));
-                }
-            }
-        }
-
-        validate_font_size("header.title-size", self.header.title_size)?;
-        validate_font_size("header.subtitle-size", self.header.subtitle_size)?;
-        validate_font_size("clock.date-size", self.clock.date_size)?;
-        validate_font_size("clock.time-size", self.clock.time_size)?;
-        validate_font_size(
-            "calendar.week-title-size-current",
-            self.calendar.week_title_size_current,
-        )?;
-        validate_font_size(
-            "calendar.week-title-size-future",
-            self.calendar.week_title_size_future,
-        )?;
-        validate_font_size(
-            "calendar.date-size-current",
-            self.calendar.date_size_current,
-        )?;
-        validate_font_size("calendar.date-size-future", self.calendar.date_size_future)?;
-        validate_font_size(
-            "calendar.detail-size-current",
-            self.calendar.detail_size_current,
-        )?;
-        validate_font_size(
-            "calendar.detail-size-future",
-            self.calendar.detail_size_future,
-        )?;
-        validate_font_size("news.font-size", self.news.font_size)?;
-
-        if !(2_000..=8_000).contains(&self.calendar.current_week_share) {
-            return Err("calendar.current-week-share must be between 20% and 80%".into());
-        }
-        if self.calendar.future_week_share == 0 {
-            return Err("calendar.future-week-share must be greater than 0%".into());
-        }
-        if u64::from(self.calendar.current_week_share) + u64::from(self.calendar.future_week_share)
-            > 10_000
-        {
-            return Err(
-                "calendar.current-week-share and future-week-share must total at most 100%".into(),
-            );
-        }
-        if !(1..=3).contains(&self.news.max_items) {
-            return Err("news.max-items must be between 1 and 3".into());
-        }
-        if self.news.title.trim().is_empty()
-            || self.news.title.chars().count() > 40
-            || self.news.title.chars().any(char::is_control)
-        {
-            return Err("news.title must contain 1 to 40 printable characters".into());
-        }
-        Ok(())
-    }
+/// Converts a length in basis points of the canvas height to pixels.
+pub fn length_pixels(value: u32, canvas_height: u32) -> i32 {
+    ((u64::from(value) * u64::from(canvas_height) + 5_000) / 10_000) as i32
 }
 
 pub fn parse_percent(value: &str) -> Result<u32, String> {
@@ -223,62 +270,121 @@ fn hex_pair(high: u8, low: u8) -> Option<u8> {
     Some((value(high)? << 4) | value(low)?)
 }
 
-fn scale(value: u32, total: u32) -> u32 {
-    ((u64::from(value) * u64::from(total) + 5_000) / 10_000) as u32
-}
-
-fn validate_region(name: &str, region: &Region) -> Result<(), String> {
-    if region.width == 0 || region.height == 0 {
-        return Err(format!("{name} width and height must be greater than 0%"));
-    }
-    if region.x + region.width > 10_000 || region.y + region.height > 10_000 {
-        return Err(format!("{name} must stay within the 100% canvas"));
-    }
-    Ok(())
-}
-
-fn overlaps(left: &Region, right: &Region) -> bool {
-    left.x < right.x + right.width
-        && right.x < left.x + left.width
-        && left.y < right.y + right.height
-        && right.y < left.y + left.height
-}
-
-fn validate_font_size(name: &str, value: u32) -> Result<(), String> {
-    if !(25..=1_000).contains(&value) {
-        return Err(format!("{name} must be between 0.25% and 10%"));
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{format_percent, parse_color, parse_percent, Region};
+    use super::*;
+
+    fn leaf(weight: u32, offset: u8) -> Node {
+        Node {
+            weight,
+            kind: NodeKind::Week(WeekLayout {
+                offset,
+                title_size: 200,
+                date_size: 150,
+                detail_size: 100,
+                max_events: 1,
+            }),
+        }
+    }
+
+    fn layout(root: Stack) -> Layout {
+        Layout {
+            background: [0; 3],
+            panel: [0; 3],
+            accent: [0; 3],
+            text: [0; 3],
+            muted: [0; 3],
+            root,
+        }
+    }
+
+    #[test]
+    fn column_weights_split_height_exactly() {
+        let layout = layout(Stack {
+            direction: Direction::Column,
+            gap: 0,
+            padding: 0,
+            children: vec![leaf(1, 0), leaf(2, 1), leaf(1, 2), leaf(2, 0)],
+        });
+        let placed = layout.resolve(1_920, 1_080).expect("fits");
+        let heights: Vec<_> = placed.iter().map(|item| item.region.height).collect();
+        assert_eq!(heights, vec![180, 360, 180, 360]);
+        assert_eq!(placed[3].region.y + placed[3].region.height, 1_080);
+        assert!(placed.iter().all(|item| item.region.width == 1_920));
+    }
+
+    #[test]
+    fn padding_and_gap_are_removed_before_weights_apply() {
+        let layout = layout(Stack {
+            direction: Direction::Row,
+            gap: 100,
+            padding: 200,
+            children: vec![leaf(1, 1), leaf(1, 2)],
+        });
+        // At 1000 px high: padding 20 px, gap 10 px.
+        let placed = layout.resolve(1_030, 1_000).expect("fits");
+        let first = placed[0].region;
+        let second = placed[1].region;
+        assert_eq!((first.x, first.y, first.width, first.height), (20, 20, 490, 960));
+        assert_eq!((second.x, second.width), (520, 490));
+    }
+
+    #[test]
+    fn nested_stacks_place_leaves_inside_their_parent() {
+        let row = Node {
+            weight: 1,
+            kind: NodeKind::Stack(Stack {
+                direction: Direction::Row,
+                gap: 0,
+                padding: 0,
+                children: vec![leaf(1, 1), leaf(3, 2)],
+            }),
+        };
+        let layout = layout(Stack {
+            direction: Direction::Column,
+            gap: 0,
+            padding: 0,
+            children: vec![
+                Node {
+                    weight: 1,
+                    kind: NodeKind::Spacer,
+                },
+                row,
+            ],
+        });
+        let placed = layout.resolve(400, 200).expect("fits");
+        assert_eq!(placed.len(), 2, "spacers are not drawn");
+        assert_eq!(placed[0].region, PixelRegion { x: 0, y: 100, width: 100, height: 100 });
+        assert_eq!(placed[1].region, PixelRegion { x: 100, y: 100, width: 300, height: 100 });
+    }
+
+    #[test]
+    fn oversized_padding_reports_the_element_path() {
+        let layout = layout(Stack {
+            direction: Direction::Column,
+            gap: 0,
+            padding: 0,
+            children: vec![Node {
+                weight: 1,
+                kind: NodeKind::Stack(Stack {
+                    direction: Direction::Row,
+                    gap: 0,
+                    padding: 5_000,
+                    children: vec![leaf(1, 0)],
+                }),
+            }],
+        });
+        let error = layout.resolve(100, 100).expect_err("no room");
+        assert!(error.contains("wallpaper > row[1]"), "{error}");
+    }
 
     #[test]
     fn percentages_round_trip_to_basis_points() {
         let value = parse_percent("2.5%").expect("valid percentage");
         assert_eq!(value, 250);
         assert_eq!(format_percent(value), "2.50%");
-    }
-
-    #[test]
-    fn percentages_reject_values_outside_canvas() {
         assert!(parse_percent("100.01%").is_err());
         assert!(parse_percent("1.234%").is_err());
-    }
-
-    #[test]
-    fn percentage_region_scales_to_output_resolution() {
-        let region = Region {
-            x: 2_500,
-            y: 2_500,
-            width: 7_500,
-            height: 7_500,
-        };
-        let pixels = region.pixels(1_920, 1_080);
-        assert_eq!((pixels.x, pixels.y), (480, 270));
-        assert_eq!((pixels.width, pixels.height), (1_440, 810));
     }
 
     #[test]

@@ -1,6 +1,9 @@
+//! Reads the editable layout XML (version 2): nested `<row>` / `<column>`
+//! containers whose children share space by `weight`.
+
 use crate::layout::{
-    parse_color, parse_percent, CalendarLayout, ClockLayout, HeaderLayout, Layout, NewsLayout,
-    Region,
+    color_string, format_percent, parse_color, parse_percent, BatteryLayout, ClockLayout,
+    Direction, Layout, NewsLayout, Node, NodeKind, Stack, WeekLayout,
 };
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -9,246 +12,400 @@ use std::path::Path;
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
 const MAX_SOURCE_BYTES: u64 = 262_144;
+const SOURCE_VERSION: &str = "2";
+const MAX_DEPTH: usize = 8;
+const MAX_ELEMENTS: usize = 64;
+const MAX_WEIGHT: u32 = 1_000;
+const MAX_LENGTH: u32 = 2_000;
+/// Reference size used by compile-layout to catch layouts that cannot fit.
+const CHECK_WIDTH: u32 = 1_920;
+const CHECK_HEIGHT: u32 = 1_080;
 
 pub fn compile_file(source_path: &Path, output_path: &Path) -> AppResult<()> {
-    let metadata = fs::metadata(source_path)
-        .map_err(|error| format!("cannot read {}: {error}", source_path.display()))?;
+    let layout = read_file(source_path)?;
+    layout
+        .resolve(CHECK_WIDTH, CHECK_HEIGHT)
+        .map_err(|message| format!("{}: {message}", source_path.display()))?;
+    crate::layout_ir::write_file(output_path, &layout)?;
+    Ok(())
+}
+
+/// Reads and validates a layout XML file (the source or its compiled copy).
+pub fn read_file(path: &Path) -> AppResult<Layout> {
+    Ok(read_file_with_content(path)?.0)
+}
+
+pub(crate) fn read_file_with_content(path: &Path) -> AppResult<(Layout, String)> {
+    let metadata =
+        fs::metadata(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
     if metadata.len() > MAX_SOURCE_BYTES {
         return Err(format!(
-            "{} exceeds the {} byte layout source limit",
-            source_path.display(),
+            "{} exceeds the {} byte layout limit",
+            path.display(),
             MAX_SOURCE_BYTES
         )
         .into());
     }
-    let source = fs::read_to_string(source_path)
-        .map_err(|error| format!("cannot read {}: {error}", source_path.display()))?;
-    let source = source.trim_start_matches('\u{feff}');
-    let layout =
-        parse_source(source).map_err(|message| format!("{}: {message}", source_path.display()))?;
-    crate::layout_ir::write_file(output_path, &layout)?;
-    Ok(())
+    let content = fs::read_to_string(path)
+        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    let layout = parse_source(content.trim_start_matches('\u{feff}'))
+        .map_err(|message| format!("{}: {message}", path.display()))?;
+    Ok((layout, content))
 }
 
 pub(crate) fn parse_source(source: &str) -> Result<Layout, String> {
     let mut parser = XmlParser::new(source);
     parser.skip_misc()?;
-    let root = parser.parse_start_tag()?;
-    if root.name != "wallpaper" || root.self_closing {
-        return Err(at(
-            root.line,
-            root.column,
-            "expected <wallpaper> root element",
-        ));
+    if parser.is_eof() {
+        return Err(parser.failure("expected <wallpaper> root element"));
     }
-    reject_unknown_attributes(
-        &root,
-        &["version", "background", "panel", "accent", "text", "muted"],
-    )?;
-    let version = required(&root, "version")?;
-    if version.value != "1" {
-        return Err(at(version.line, version.column, "version must be '1'"));
-    }
-
-    let background = color_attribute(&root, "background")?;
-    let panel = color_attribute(&root, "panel")?;
-    let accent = color_attribute(&root, "accent")?;
-    let text = color_attribute(&root, "text")?;
-    let muted = color_attribute(&root, "muted")?;
-    let mut children = BTreeMap::new();
-
-    loop {
-        parser.skip_misc()?;
-        if parser.starts_with("</") {
-            let (name, line, column) = parser.parse_end_tag()?;
-            if name != "wallpaper" {
-                return Err(at(
-                    line,
-                    column,
-                    &format!("expected </wallpaper>, found </{name}>"),
-                ));
-            }
-            break;
-        }
-        if parser.is_eof() {
-            return Err(parser.failure("missing </wallpaper>"));
-        }
-        if parser.peek() != Some('<') {
-            return Err(parser.failure("text nodes are not supported"));
-        }
-        let child = parser.parse_start_tag()?;
-        if !child.self_closing {
-            return Err(at(
-                child.line,
-                child.column,
-                "child elements must be self-closing",
-            ));
-        }
-        if !["header", "clock", "calendar", "news"].contains(&child.name.as_str()) {
-            return Err(at(
-                child.line,
-                child.column,
-                &format!("unsupported element <{}>", child.name),
-            ));
-        }
-        let name = child.name.clone();
-        if children.insert(name.clone(), child).is_some() {
-            return Err(at(
-                parser.line,
-                parser.column,
-                &format!("element <{name}> may appear only once"),
-            ));
-        }
-    }
-
+    let mut element_count = 0;
+    let root = parse_element(&mut parser, 0, &mut element_count)?;
     parser.skip_misc()?;
     if !parser.is_eof() {
         return Err(parser.failure("content after </wallpaper> is not supported"));
     }
-    for name in ["header", "clock", "calendar", "news"] {
-        if !children.contains_key(name) {
+    if root.name != "wallpaper" {
+        return Err(at(root.line, root.column, "expected <wallpaper> root element"));
+    }
+    reject_unknown_attributes(
+        &root,
+        &[
+            "version",
+            "background",
+            "panel",
+            "accent",
+            "text",
+            "muted",
+            "padding",
+            "gap",
+        ],
+    )?;
+    let version = required(&root, "version")?;
+    if version.value == "1" {
+        return Err(at(
+            version.line,
+            version.column,
+            "version 1 (fixed x/y/width/height slots) is no longer supported; \
+             rewrite it with <row>/<column> and weight (see docs/layout-source-v2.md)",
+        ));
+    }
+    if version.value != SOURCE_VERSION {
+        return Err(at(
+            version.line,
+            version.column,
+            &format!("version must be '{SOURCE_VERSION}'"),
+        ));
+    }
+
+    Ok(Layout {
+        background: color_attribute(&root, "background")?,
+        panel: color_attribute(&root, "panel")?,
+        accent: color_attribute(&root, "accent")?,
+        text: color_attribute(&root, "text")?,
+        muted: color_attribute(&root, "muted")?,
+        root: Stack {
+            direction: Direction::Column,
+            gap: length_attribute(&root, "gap")?,
+            padding: length_attribute(&root, "padding")?,
+            children: convert_children(&root)?,
+        },
+    })
+}
+
+fn parse_element(
+    parser: &mut XmlParser,
+    depth: usize,
+    element_count: &mut usize,
+) -> Result<XmlElement, String> {
+    let mut element = parser.parse_start_tag()?;
+    *element_count += 1;
+    if *element_count > MAX_ELEMENTS {
+        return Err(at(
+            element.line,
+            element.column,
+            &format!("a layout may contain at most {MAX_ELEMENTS} elements"),
+        ));
+    }
+    if depth > MAX_DEPTH {
+        return Err(at(
+            element.line,
+            element.column,
+            &format!("elements may be nested at most {MAX_DEPTH} levels deep"),
+        ));
+    }
+    if element.self_closing {
+        return Ok(element);
+    }
+    loop {
+        parser.skip_misc()?;
+        if parser.starts_with("</") {
+            let (name, line, column) = parser.parse_end_tag()?;
+            if name != element.name {
+                return Err(at(
+                    line,
+                    column,
+                    &format!("expected </{}>, found </{name}>", element.name),
+                ));
+            }
+            return Ok(element);
+        }
+        if parser.is_eof() {
+            return Err(parser.failure(&format!("missing </{}>", element.name)));
+        }
+        if parser.peek() != Some('<') {
+            return Err(parser.failure("text nodes are not supported"));
+        }
+        element
+            .children
+            .push(parse_element(parser, depth + 1, element_count)?);
+    }
+}
+
+fn convert_children(element: &XmlElement) -> Result<Vec<Node>, String> {
+    if element.children.is_empty() {
+        return Err(at(
+            element.line,
+            element.column,
+            &format!("<{}> must contain at least one element", element.name),
+        ));
+    }
+    element.children.iter().map(convert_node).collect()
+}
+
+fn convert_node(element: &XmlElement) -> Result<Node, String> {
+    let name = element.name.as_str();
+    let kind = match name {
+        "row" | "column" => {
+            reject_unknown_attributes(element, &["weight", "gap", "padding"])?;
+            NodeKind::Stack(Stack {
+                direction: if name == "row" {
+                    Direction::Row
+                } else {
+                    Direction::Column
+                },
+                gap: length_attribute(element, "gap")?,
+                padding: length_attribute(element, "padding")?,
+                children: convert_children(element)?,
+            })
+        }
+        "spacer" => {
+            reject_unknown_attributes(element, &["weight"])?;
+            NodeKind::Spacer
+        }
+        "battery" => {
+            reject_unknown_attributes(element, &["weight", "font-size"])?;
+            NodeKind::Battery(BatteryLayout {
+                font_size: font_attribute(element, "font-size")?,
+            })
+        }
+        "clock" => {
+            reject_unknown_attributes(element, &["weight", "date-size", "time-size"])?;
+            NodeKind::Clock(ClockLayout {
+                date_size: font_attribute(element, "date-size")?,
+                time_size: font_attribute(element, "time-size")?,
+            })
+        }
+        "week" => {
+            reject_unknown_attributes(
+                element,
+                &[
+                    "weight",
+                    "offset",
+                    "title-size",
+                    "date-size",
+                    "detail-size",
+                    "max-events",
+                ],
+            )?;
+            let offset = integer_attribute(element, "offset", 0, 2)?
+                .ok_or_else(|| missing(element, "offset"))? as u8;
+            let default_events = if offset == 0 { 2 } else { 1 };
+            NodeKind::Week(WeekLayout {
+                offset,
+                title_size: font_attribute(element, "title-size")?,
+                date_size: font_attribute(element, "date-size")?,
+                detail_size: font_attribute(element, "detail-size")?,
+                max_events: integer_attribute(element, "max-events", 0, 5)?
+                    .unwrap_or(default_events) as u8,
+            })
+        }
+        "news" => {
+            reject_unknown_attributes(element, &["weight", "title", "font-size", "max-items"])?;
+            let title = required(element, "title")?;
+            if title.value.trim().is_empty()
+                || title.value.chars().count() > 40
+                || title.value.chars().any(char::is_control)
+            {
+                return Err(at(
+                    title.line,
+                    title.column,
+                    "news title must contain 1 to 40 printable characters",
+                ));
+            }
+            NodeKind::News(NewsLayout {
+                title: title.value.clone(),
+                font_size: font_attribute(element, "font-size")?,
+                max_items: integer_attribute(element, "max-items", 1, 3)?
+                    .ok_or_else(|| missing(element, "max-items"))?
+                    as usize,
+            })
+        }
+        _ => {
             return Err(at(
-                root.line,
-                root.column,
-                &format!("missing required <{name}> element"),
-            ));
+                element.line,
+                element.column,
+                &format!("unsupported element <{name}>"),
+            ))
+        }
+    };
+    if !matches!(kind, NodeKind::Stack(_)) && !element.children.is_empty() {
+        return Err(at(
+            element.line,
+            element.column,
+            &format!("<{name}> cannot contain child elements"),
+        ));
+    }
+    Ok(Node {
+        weight: integer_attribute(element, "weight", 1, MAX_WEIGHT)?.unwrap_or(1),
+        kind,
+    })
+}
+
+/// Writes a layout back as normalized XML with every value spelled out.
+pub fn to_xml(layout: &Layout) -> String {
+    let mut output = format!(
+        "<!-- Compiled by wallpaper-dashboard compile-layout. Edit the source XML instead. -->\n\
+         <wallpaper version=\"{SOURCE_VERSION}\" background=\"{}\" panel=\"{}\" accent=\"{}\" \
+         text=\"{}\" muted=\"{}\" padding=\"{}\" gap=\"{}\">\n",
+        color_string(layout.background),
+        color_string(layout.panel),
+        color_string(layout.accent),
+        color_string(layout.text),
+        color_string(layout.muted),
+        format_percent(layout.root.padding),
+        format_percent(layout.root.gap),
+    );
+    for child in &layout.root.children {
+        write_node(&mut output, child, 1);
+    }
+    output.push_str("</wallpaper>\n");
+    output
+}
+
+fn write_node(output: &mut String, node: &Node, depth: usize) {
+    let indent = "  ".repeat(depth);
+    let name = node.kind.element_name();
+    let weight = node.weight;
+    let attributes = match &node.kind {
+        NodeKind::Stack(stack) => format!(
+            "gap=\"{}\" padding=\"{}\"",
+            format_percent(stack.gap),
+            format_percent(stack.padding)
+        ),
+        NodeKind::Spacer => String::new(),
+        NodeKind::Battery(battery) => {
+            format!("font-size=\"{}\"", format_percent(battery.font_size))
+        }
+        NodeKind::Clock(clock) => format!(
+            "date-size=\"{}\" time-size=\"{}\"",
+            format_percent(clock.date_size),
+            format_percent(clock.time_size)
+        ),
+        NodeKind::Week(week) => format!(
+            "offset=\"{}\" title-size=\"{}\" date-size=\"{}\" detail-size=\"{}\" max-events=\"{}\"",
+            week.offset,
+            format_percent(week.title_size),
+            format_percent(week.date_size),
+            format_percent(week.detail_size),
+            week.max_events
+        ),
+        NodeKind::News(news) => format!(
+            "title=\"{}\" font-size=\"{}\" max-items=\"{}\"",
+            escape_attribute(&news.title),
+            format_percent(news.font_size),
+            news.max_items
+        ),
+    };
+    let separator = if attributes.is_empty() { "" } else { " " };
+    if let NodeKind::Stack(stack) = &node.kind {
+        output.push_str(&format!(
+            "{indent}<{name} weight=\"{weight}\"{separator}{attributes}>\n"
+        ));
+        for child in &stack.children {
+            write_node(output, child, depth + 1);
+        }
+        output.push_str(&format!("{indent}</{name}>\n"));
+    } else {
+        output.push_str(&format!(
+            "{indent}<{name} weight=\"{weight}\"{separator}{attributes} />\n"
+        ));
+    }
+}
+
+fn escape_attribute(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        match character {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&apos;"),
+            character => escaped.push(character),
         }
     }
-
-    let header = parse_header(children.get("header").expect("required header"))?;
-    let clock = parse_clock(children.get("clock").expect("required clock"))?;
-    let calendar = parse_calendar(children.get("calendar").expect("required calendar"))?;
-    let news = parse_news(children.get("news").expect("required news"))?;
-    let layout = Layout {
-        background,
-        panel,
-        accent,
-        text,
-        muted,
-        header,
-        clock,
-        calendar,
-        news,
-    };
-    if let Err(message) = layout.validate() {
-        let location = children
-            .values()
-            .find(|element| message.contains(element.name.as_str()))
-            .unwrap_or(&root);
-        return Err(at(location.line, location.column, &message));
-    }
-    Ok(layout)
+    escaped
 }
 
-fn parse_header(element: &XmlElement) -> Result<HeaderLayout, String> {
-    reject_unknown_attributes(
-        element,
-        &["x", "y", "width", "height", "title-size", "subtitle-size"],
-    )?;
-    Ok(HeaderLayout {
-        region: parse_region(element)?,
-        title_size: percent_attribute(element, "title-size")?,
-        subtitle_size: percent_attribute(element, "subtitle-size")?,
-    })
-}
-
-fn parse_clock(element: &XmlElement) -> Result<ClockLayout, String> {
-    reject_unknown_attributes(
-        element,
-        &["x", "y", "width", "height", "date-size", "time-size"],
-    )?;
-    Ok(ClockLayout {
-        region: parse_region(element)?,
-        date_size: percent_attribute(element, "date-size")?,
-        time_size: percent_attribute(element, "time-size")?,
-    })
-}
-
-fn parse_calendar(element: &XmlElement) -> Result<CalendarLayout, String> {
-    reject_unknown_attributes(
-        element,
-        &[
-            "x",
-            "y",
-            "width",
-            "height",
-            "current-week-share",
-            "future-week-share",
-            "week-title-size-current",
-            "week-title-size-future",
-            "date-size-current",
-            "date-size-future",
-            "detail-size-current",
-            "detail-size-future",
-        ],
-    )?;
-    let current_week_share = percent_attribute(element, "current-week-share")?;
-    let future_week_share = optional_percent_attribute(element, "future-week-share")?
-        .unwrap_or_else(|| 10_000u32.saturating_sub(current_week_share));
-    Ok(CalendarLayout {
-        region: parse_region(element)?,
-        current_week_share,
-        future_week_share,
-        week_title_size_current: percent_attribute(element, "week-title-size-current")?,
-        week_title_size_future: percent_attribute(element, "week-title-size-future")?,
-        date_size_current: percent_attribute(element, "date-size-current")?,
-        date_size_future: percent_attribute(element, "date-size-future")?,
-        detail_size_current: percent_attribute(element, "detail-size-current")?,
-        detail_size_future: percent_attribute(element, "detail-size-future")?,
-    })
-}
-
-fn parse_news(element: &XmlElement) -> Result<NewsLayout, String> {
-    reject_unknown_attributes(
-        element,
-        &[
-            "x",
-            "y",
-            "width",
-            "height",
-            "title",
-            "font-size",
-            "max-items",
-        ],
-    )?;
-    let max_items = required(element, "max-items")?;
-    let max_items = max_items.value.parse::<usize>().map_err(|_| {
-        at(
-            max_items.line,
-            max_items.column,
-            "max-items must be an integer",
-        )
-    })?;
-    Ok(NewsLayout {
-        region: parse_region(element)?,
-        title: required(element, "title")?.value.clone(),
-        font_size: percent_attribute(element, "font-size")?,
-        max_items,
-    })
-}
-
-fn parse_region(element: &XmlElement) -> Result<Region, String> {
-    Ok(Region {
-        x: percent_attribute(element, "x")?,
-        y: percent_attribute(element, "y")?,
-        width: percent_attribute(element, "width")?,
-        height: percent_attribute(element, "height")?,
-    })
-}
-
-fn percent_attribute(element: &XmlElement, name: &str) -> Result<u32, String> {
+fn font_attribute(element: &XmlElement, name: &str) -> Result<u32, String> {
     let attribute = required(element, name)?;
-    parse_percent(&attribute.value)
-        .map_err(|message| at(attribute.line, attribute.column, &message))
+    let value = parse_percent(&attribute.value)
+        .map_err(|message| at(attribute.line, attribute.column, &message))?;
+    if !(25..=1_000).contains(&value) {
+        return Err(at(
+            attribute.line,
+            attribute.column,
+            &format!("{name} must be between 0.25% and 10%"),
+        ));
+    }
+    Ok(value)
 }
 
-fn optional_percent_attribute(element: &XmlElement, name: &str) -> Result<Option<u32>, String> {
+/// Optional gap/padding, as a percentage of the canvas height (default 0%).
+fn length_attribute(element: &XmlElement, name: &str) -> Result<u32, String> {
+    let Some(attribute) = element.attributes.get(name) else {
+        return Ok(0);
+    };
+    let value = parse_percent(&attribute.value)
+        .map_err(|message| at(attribute.line, attribute.column, &message))?;
+    if value > MAX_LENGTH {
+        return Err(at(
+            attribute.line,
+            attribute.column,
+            &format!("{name} must be between 0% and {}", format_percent(MAX_LENGTH)),
+        ));
+    }
+    Ok(value)
+}
+
+fn integer_attribute(
+    element: &XmlElement,
+    name: &str,
+    minimum: u32,
+    maximum: u32,
+) -> Result<Option<u32>, String> {
     let Some(attribute) = element.attributes.get(name) else {
         return Ok(None);
     };
-    parse_percent(&attribute.value)
-        .map(Some)
-        .map_err(|message| at(attribute.line, attribute.column, &message))
+    match attribute.value.trim().parse::<u32>() {
+        Ok(value) if (minimum..=maximum).contains(&value) => Ok(Some(value)),
+        _ => Err(at(
+            attribute.line,
+            attribute.column,
+            &format!("{name} must be an integer from {minimum} to {maximum}"),
+        )),
+    }
 }
 
 fn color_attribute(element: &XmlElement, name: &str) -> Result<[u8; 3], String> {
@@ -257,13 +414,18 @@ fn color_attribute(element: &XmlElement, name: &str) -> Result<[u8; 3], String> 
 }
 
 fn required<'a>(element: &'a XmlElement, name: &str) -> Result<&'a Attribute, String> {
-    element.attributes.get(name).ok_or_else(|| {
-        at(
-            element.line,
-            element.column,
-            &format!("<{}> is missing required attribute '{name}'", element.name),
-        )
-    })
+    element
+        .attributes
+        .get(name)
+        .ok_or_else(|| missing(element, name))
+}
+
+fn missing(element: &XmlElement, name: &str) -> String {
+    at(
+        element.line,
+        element.column,
+        &format!("<{}> is missing required attribute '{name}'", element.name),
+    )
 }
 
 fn reject_unknown_attributes(element: &XmlElement, allowed: &[&str]) -> Result<(), String> {
@@ -294,6 +456,7 @@ struct Attribute {
 struct XmlElement {
     name: String,
     attributes: BTreeMap<String, Attribute>,
+    children: Vec<XmlElement>,
     line: usize,
     column: usize,
     self_closing: bool,
@@ -334,6 +497,7 @@ impl XmlParser {
                 return Ok(XmlElement {
                     name,
                     attributes,
+                    children: Vec::new(),
                     line,
                     column,
                     self_closing: true,
@@ -344,6 +508,7 @@ impl XmlParser {
                 return Ok(XmlElement {
                     name,
                     attributes,
+                    children: Vec::new(),
                     line,
                     column,
                     self_closing: false,
@@ -523,63 +688,111 @@ impl XmlParser {
     }
 }
 
+
 #[cfg(test)]
 mod tests {
-    use super::parse_source;
+    use super::{parse_source, to_xml};
+    use crate::layout::NodeKind;
 
-    #[test]
-    fn bundled_xml_compiles_to_layout_values() {
-        let layout = parse_source(include_str!("../layouts/calendar-dashboard.xml"))
-            .expect("bundled layout is valid");
-        assert_eq!(layout.news.title, "ニュース");
-        assert_eq!(layout.calendar.current_week_share, 6_667);
-        assert_eq!(layout.calendar.future_week_share, 3_333);
+    const BUNDLED: &str = include_str!("../layouts/calendar-dashboard.xml");
+
+    fn week_offsets(source: &str) -> Vec<u8> {
+        let layout = parse_source(source).expect("layout is valid");
+        layout
+            .resolve(1_920, 1_080)
+            .expect("layout fits")
+            .iter()
+            .filter_map(|item| match item.kind {
+                NodeKind::Week(week) => Some(week.offset),
+                _ => None,
+            })
+            .collect()
     }
 
     #[test]
-    fn future_week_share_defaults_to_remaining_height_when_omitted() {
-        let original = include_str!("../layouts/calendar-dashboard.xml");
-        let source = original.replace("      future-week-share=\"33.33%\"\n", "");
-        let layout = parse_source(&source).expect("layout without optional share is valid");
-        assert_eq!(layout.calendar.future_week_share, 3_333);
+    fn bundled_xml_places_all_three_weeks() {
+        assert_eq!(week_offsets(BUNDLED), vec![0, 1, 2]);
     }
 
     #[test]
-    fn current_and_future_shares_cannot_exceed_calendar_height() {
-        let original = include_str!("../layouts/calendar-dashboard.xml");
-        let source = original.replace(
-            "future-week-share=\"33.33%\"",
-            "future-week-share=\"60.00%\"",
-        );
-        let error = parse_source(&source).expect_err("overlapping week bands must fail");
-        assert!(error.contains("must total at most 100%"));
+    fn one_two_one_two_heights_need_only_weights() {
+        let source = r##"<wallpaper version="2" background="#111111" panel="#222222"
+            accent="#333333" text="#444444" muted="#555555">
+          <row weight="1">
+            <battery weight="3" font-size="2%" />
+            <clock date-size="2%" time-size="8%" />
+          </row>
+          <week weight="2" offset="0" title-size="2%" date-size="1.5%" detail-size="1%" />
+          <row weight="1">
+            <week offset="1" title-size="1.5%" date-size="1%" detail-size="1%" />
+            <week offset="2" title-size="1.5%" date-size="1%" detail-size="1%" />
+          </row>
+          <news weight="2" title="ニュース" font-size="1.5%" max-items="3" />
+        </wallpaper>"##;
+        let layout = parse_source(source).expect("valid layout");
+        let placed = layout.resolve(1_920, 1_080).expect("fits");
+        let height_of = |name: &str| {
+            placed
+                .iter()
+                .find(|item| item.kind.element_name() == name)
+                .map(|item| item.region.height)
+                .expect("component placed")
+        };
+        assert_eq!(height_of("clock"), 180);
+        assert_eq!(placed[2].region.height, 360, "this week");
+        assert_eq!(placed[3].region.height, 180, "next week");
+        assert_eq!(height_of("news"), 360);
+    }
+
+    #[test]
+    fn normalized_xml_round_trips() {
+        let layout = parse_source(BUNDLED).expect("bundled layout is valid");
+        let encoded = to_xml(&layout);
+        assert_eq!(parse_source(&encoded).expect("normalized XML is valid"), layout);
+    }
+
+    #[test]
+    fn version_one_layouts_explain_the_migration() {
+        let source = BUNDLED.replacen("version=\"2\"", "version=\"1\"", 1);
+        let error = parse_source(&source).expect_err("v1 must fail");
+        assert!(error.contains("no longer supported"), "{error}");
     }
 
     #[test]
     fn unsupported_elements_report_their_source_location() {
-        let original = include_str!("../layouts/calendar-dashboard.xml");
-        let line = original
+        let line = BUNDLED
             .lines()
             .position(|line| line.contains("<news"))
             .expect("sample has a news element")
             + 1;
-        let source = original.replace("<news ", "<widget ");
+        let source = BUNDLED.replace("<news ", "<widget ");
         let error = parse_source(&source).expect_err("unknown element must fail");
-        assert!(error.contains("unsupported element <widget>"));
-        assert!(error.contains(&format!("{line}:")));
+        assert!(error.contains("unsupported element <widget>"), "{error}");
+        assert!(error.starts_with(&format!("{line}:")), "{error}");
     }
 
     #[test]
-    fn invalid_region_reports_the_component_source_location() {
-        let original = include_str!("../layouts/calendar-dashboard.xml");
-        let line = original
-            .lines()
-            .position(|line| line.contains("<calendar"))
-            .expect("sample has a calendar element")
-            + 1;
-        let source = original.replacen("width=\"95.00%\"", "width=\"99.00%\"", 1);
-        let error = parse_source(&source).expect_err("out-of-canvas region must fail");
-        assert!(error.contains("calendar must stay within the 100% canvas"));
-        assert!(error.contains(&format!("{line}:")));
+    fn structural_mistakes_are_rejected() {
+        let wrap = |body: &str| {
+            format!(
+                r##"<wallpaper version="2" background="#111111" panel="#222222" accent="#333333" text="#444444" muted="#555555">{body}</wallpaper>"##
+            )
+        };
+        let cases = [
+            ("<row></row>", "must contain at least one element"),
+            ("<row><spacer /></column>", "expected </row>"),
+            ("<clock date-size=\"2%\" time-size=\"8%\"><spacer /></clock>", "cannot contain"),
+            ("<spacer weight=\"0\" />", "weight must be an integer"),
+            ("<spacer width=\"10%\" />", "unknown attribute 'width'"),
+            (
+                "<week offset=\"3\" title-size=\"1%\" date-size=\"1%\" detail-size=\"1%\" />",
+                "offset must be an integer from 0 to 2",
+            ),
+            ("<row gap=\"25%\"><spacer /></row>", "gap must be between"),
+        ];
+        for (body, expected) in cases {
+            let error = parse_source(&wrap(body)).expect_err(body);
+            assert!(error.contains(expected), "{body}: {error}");
+        }
     }
 }

@@ -25,6 +25,7 @@
 | [TASK-017](task-017-expand-future-week-row.md) | Done | P1 | 来週・再来週の下段をカレンダー領域の50%高にする |
 | [TASK-018](task-018-calendar-area-ratio.md) | Done | P1 | 今週50%・来週/再来週25%の高さを個別に指定する |
 | [TASK-019](task-019-expand-future-week-height.md) | In Progress | P1 | 4:1面積比を維持して未来週の下段を高くする |
+| [TASK-020](task-020-layout-tree.md) | Done | P1 | レイアウトXMLを行/列の入れ子とweight比率へ作り直す |
 
 ## 更新ルール
 
