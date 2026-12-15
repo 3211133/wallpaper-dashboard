@@ -8,6 +8,7 @@ mod layout;
 mod logging;
 mod platform;
 mod render;
+mod sensors;
 
 use std::env;
 use std::process;

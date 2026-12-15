@@ -33,7 +33,7 @@ impl DeviceKind {
         }
     }
 
-    fn from_key(key: &str) -> Option<Self> {
+    pub fn from_key(key: &str) -> Option<Self> {
         [
             DeviceKind::Keyboard,
             DeviceKind::Mouse,

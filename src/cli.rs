@@ -617,30 +617,28 @@ fn read_render_inputs(
         }
         None => None,
     };
-    logger.debug(
-        "bluetooth.battery.read.started",
-        "reading connected Bluetooth battery levels",
-    )?;
     let device_rules =
         crate::devices::read_rules(std::path::Path::new(crate::devices::DEFAULT_DEVICES_FILE))?;
-    let bluetooth_batteries =
-        crate::platform::bluetooth_battery::read_connected_batteries(&device_rules);
+    let sensors = crate::sensors::read_sensors(
+        &device_rules,
+        std::path::Path::new(crate::sensors::DEFAULT_CACHE_FILE),
+    );
+    let bluetooth_batteries = sensors.batteries;
+    let system_stats = sensors.stats;
     logger.debug(
-        "bluetooth.battery.read.completed",
+        "sensors.read.completed",
         &format!(
-            "devices={}",
+            "source={} devices={} cpu={}% memory={}% disks={} uptime={}s",
+            if sensors.measured {
+                "measured"
+            } else {
+                "cache"
+            },
             bluetooth_batteries
                 .iter()
                 .map(|battery| format!("{}:{}%", battery.kind.key(), battery.percent))
                 .collect::<Vec<_>>()
-                .join(",")
-        ),
-    )?;
-    let system_stats = crate::platform::system_stats::read_system_stats();
-    logger.debug(
-        "system.stats.read.completed",
-        &format!(
-            "cpu={}% memory={}% disks={} uptime={}s",
+                .join(","),
             system_stats.cpu_percent,
             system_stats.memory_percent,
             system_stats
