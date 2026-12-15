@@ -1,0 +1,555 @@
+use crate::calendar::{current_three_weeks, CalendarDate};
+use crate::clock::{now_local, now_utc_timestamp};
+use crate::data::{parse_data, parse_json_value, JsonValue};
+use crate::logging::Logger;
+use crate::rss::parse_nhk_rss;
+use std::collections::{BTreeMap, HashMap};
+use std::error::Error;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+type AppResult<T> = Result<T, Box<dyn Error>>;
+
+pub const DEFAULT_CONFIG: &str = "data-sources.ini";
+pub const DEFAULT_OUTPUT: &str = "data/calendar-dashboard-data-v2.json";
+pub const DEFAULT_SCHEDULE_TIME: &str = "06:00";
+const MAX_API_RESPONSE_BYTES: usize = 1_048_576;
+const FORECAST_DAYS: usize = 16;
+const DISPLAY_DAYS: i32 = 21;
+const STALE_AFTER_SECONDS: u32 = 129_600;
+const WEATHER_ATTRIBUTION: &str =
+    "Weather: Open-Meteo (CC BY 4.0) https://open-meteo.com/en/license";
+const NEWS_FEED_URL: &str = "https://news.web.nhk/n-data/conf/na/rss/cat0.xml";
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DataSourceSettings {
+    pub latitude: f64,
+    pub longitude: f64,
+    pub timezone: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RefreshReport {
+    pub weather_days: usize,
+    pub news_items: usize,
+}
+
+pub fn read_settings(path: &Path) -> AppResult<DataSourceSettings> {
+    let input = fs::read_to_string(path)
+        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    parse_settings(&input)
+}
+
+pub fn parse_settings(input: &str) -> AppResult<DataSourceSettings> {
+    let mut values = BTreeMap::new();
+    for (line_index, line) in input.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (key, value) = line
+            .split_once('=')
+            .ok_or_else(|| format!("settings line {} must use key=value", line_index + 1))?;
+        let key = key.trim();
+        let value = value.trim();
+        if !matches!(key, "latitude" | "longitude" | "timezone") {
+            return Err(format!("unknown data source setting '{key}'").into());
+        }
+        if values.insert(key.to_owned(), value.to_owned()).is_some() {
+            return Err(format!("duplicate data source setting '{key}'").into());
+        }
+    }
+
+    let latitude = values
+        .remove("latitude")
+        .ok_or("missing data source setting 'latitude'")?
+        .parse::<f64>()?;
+    let longitude = values
+        .remove("longitude")
+        .ok_or("missing data source setting 'longitude'")?
+        .parse::<f64>()?;
+    let timezone = values
+        .remove("timezone")
+        .ok_or("missing data source setting 'timezone'")?;
+    if !latitude.is_finite() || !(-90.0..=90.0).contains(&latitude) {
+        return Err("latitude must be between -90 and 90".into());
+    }
+    if !longitude.is_finite() || !(-180.0..=180.0).contains(&longitude) {
+        return Err("longitude must be between -180 and 180".into());
+    }
+    if timezone.is_empty()
+        || timezone.len() > 64
+        || !timezone
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || "_/-+".contains(character))
+    {
+        return Err("timezone must be an IANA timezone such as Asia/Tokyo".into());
+    }
+    Ok(DataSourceSettings {
+        latitude,
+        longitude,
+        timezone,
+    })
+}
+
+pub fn refresh(
+    config_path: &Path,
+    output_path: &Path,
+    logger: &mut Logger,
+) -> AppResult<RefreshReport> {
+    let settings = read_settings(config_path)?;
+
+    logger.debug("weather.fetch.started", "source=open-meteo")?;
+    let weather_response = curl_get(&weather_url(&settings))?;
+    let weather_days = parse_weather_response(&weather_response)?;
+    logger.debug(
+        "weather.fetch.completed",
+        &format!("days={}", weather_days.len()),
+    )?;
+
+    logger.debug("news.fetch.started", "source=nhk-rss")?;
+    let news_response = curl_get(NEWS_FEED_URL)?;
+    let headlines = parse_nhk_rss(&news_response)?;
+    logger.debug(
+        "news.fetch.completed",
+        &format!("items={}", headlines.len()),
+    )?;
+
+    let now = now_local();
+    let report = merge_and_write(
+        &weather_response,
+        &news_response,
+        output_path,
+        CalendarDate {
+            year: now.year,
+            month: now.month as u8,
+            day: now.day as u8,
+        },
+        &now_utc_timestamp(),
+    )?;
+    Ok(report)
+}
+
+fn curl_get(url: &str) -> AppResult<String> {
+    let config = format!(
+        "url = \"{}\"\nsilent\nshow-error\nfail\nmax-time = 30\nmax-filesize = {MAX_API_RESPONSE_BYTES}\n",
+        curl_config_escape(url)
+    );
+    let mut child = Command::new("curl.exe")
+        .args(["--config", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "could not start curl.exe for the data request")?;
+    let mut stdin = child.stdin.take().ok_or("curl.exe stdin was unavailable")?;
+    stdin.write_all(config.as_bytes())?;
+    drop(stdin);
+
+    let output = child.wait_with_output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "HTTPS data request failed (curl exit code {})",
+            output.status.code().unwrap_or(1)
+        )
+        .into());
+    }
+    if output.stdout.len() > MAX_API_RESPONSE_BYTES {
+        return Err("HTTPS response exceeded the 1 MiB limit".into());
+    }
+    String::from_utf8(output.stdout).map_err(|_| "HTTPS response was not UTF-8".into())
+}
+
+fn curl_config_escape(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        match character {
+            '\\' => escaped.push_str("\\\\"),
+            '"' => escaped.push_str("\\\""),
+            '\r' | '\n' => {}
+            character => escaped.push(character),
+        }
+    }
+    escaped
+}
+
+fn weather_url(settings: &DataSourceSettings) -> String {
+    format!(
+        "https://api.open-meteo.com/v1/forecast?latitude={:.5}&longitude={:.5}&daily={}&forecast_days={FORECAST_DAYS}&timezone={}&temperature_unit=celsius",
+        settings.latitude,
+        settings.longitude,
+        url_encode("weather_code,temperature_2m_max,temperature_2m_min"),
+        url_encode(&settings.timezone),
+    )
+}
+
+fn url_encode(value: &str) -> String {
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            encoded.push(byte as char);
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
+}
+
+pub fn parse_weather_response(input: &str) -> AppResult<HashMap<CalendarDate, String>> {
+    let mut root = into_object(parse_json_value(input)?, "weather response")?;
+    let mut daily = into_object(take(&mut root, "daily")?, "daily")?;
+    let dates = into_array(take(&mut daily, "time")?, "daily.time")?;
+    let codes = into_array(take(&mut daily, "weather_code")?, "daily.weather_code")?;
+    let maximums = into_array(
+        take(&mut daily, "temperature_2m_max")?,
+        "daily.temperature_2m_max",
+    )?;
+    let minimums = into_array(
+        take(&mut daily, "temperature_2m_min")?,
+        "daily.temperature_2m_min",
+    )?;
+    if dates.len() > FORECAST_DAYS
+        || dates.len() != codes.len()
+        || dates.len() != maximums.len()
+        || dates.len() != minimums.len()
+    {
+        return Err("Open-Meteo daily arrays have inconsistent lengths".into());
+    }
+
+    let mut forecasts = HashMap::with_capacity(dates.len());
+    for index in 0..dates.len() {
+        let date_text = into_string(dates[index].clone(), "daily.time[]")?;
+        let date = CalendarDate::parse(&date_text)
+            .map_err(|message| format!("Open-Meteo date: {message}"))?;
+        let code = into_number(codes[index].clone(), "daily.weather_code[]")?
+            .parse::<u16>()
+            .map_err(|_| "Open-Meteo weather_code must be an integer")?;
+        let maximum = into_number(maximums[index].clone(), "daily.temperature_2m_max[]")?
+            .parse::<f64>()
+            .map_err(|_| "Open-Meteo maximum temperature must be numeric")?;
+        let minimum = into_number(minimums[index].clone(), "daily.temperature_2m_min[]")?
+            .parse::<f64>()
+            .map_err(|_| "Open-Meteo minimum temperature must be numeric")?;
+        if !maximum.is_finite() || !minimum.is_finite() {
+            return Err("Open-Meteo temperatures must be finite numbers".into());
+        }
+        let text = format!("{} {:.0}° / {:.0}°", weather_label(code), maximum, minimum);
+        if forecasts.insert(date, text).is_some() {
+            return Err(format!("Open-Meteo returned duplicate date {date_text}").into());
+        }
+    }
+    Ok(forecasts)
+}
+
+fn weather_label(code: u16) -> &'static str {
+    match code {
+        0 => "晴れ",
+        1..=3 => "くもり",
+        45 | 48 => "霧",
+        51..=57 => "霧雨",
+        61..=67 => "雨",
+        71..=77 | 85 | 86 => "雪",
+        80..=82 => "にわか雨",
+        95..=99 => "雷雨",
+        _ => "天気不明",
+    }
+}
+
+pub fn merge_and_write(
+    weather_response: &str,
+    news_response: &str,
+    output_path: &Path,
+    today: CalendarDate,
+    generated_at: &str,
+) -> AppResult<RefreshReport> {
+    let forecasts = parse_weather_response(weather_response)?;
+    let headlines = parse_nhk_rss(news_response)?;
+    let existing_events = read_existing_events(output_path)?;
+    let json = build_calendar_json(
+        &forecasts,
+        &headlines,
+        &existing_events,
+        today,
+        generated_at,
+    );
+    parse_data(&json).map_err(|error| format!("generated JSON v2 is invalid: {error}"))?;
+    write_atomic(output_path, json.as_bytes())?;
+    Ok(RefreshReport {
+        weather_days: forecasts.len(),
+        news_items: headlines.len(),
+    })
+}
+
+fn read_existing_events(path: &Path) -> AppResult<HashMap<CalendarDate, Vec<String>>> {
+    let input = match fs::read_to_string(path) {
+        Ok(input) => input,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(HashMap::new()),
+        Err(error) => return Err(format!("cannot read {}: {error}", path.display()).into()),
+    };
+    let snapshot = parse_data(&input)?;
+    let calendar = snapshot
+        .calendar
+        .ok_or("existing output must use JSON schema v2 to preserve events")?;
+    Ok(calendar
+        .days
+        .into_iter()
+        .map(|day| (day.date, day.events))
+        .collect())
+}
+
+fn build_calendar_json(
+    forecasts: &HashMap<CalendarDate, String>,
+    headlines: &[String],
+    existing_events: &HashMap<CalendarDate, Vec<String>>,
+    today: CalendarDate,
+    generated_at: &str,
+) -> String {
+    let days = current_three_weeks(today)
+        .into_iter()
+        .take(DISPLAY_DAYS as usize)
+        .map(|date| {
+            let weather = forecasts
+                .get(&date)
+                .map(|text| json_string(text))
+                .unwrap_or_else(|| "null".to_owned());
+            let events = existing_events
+                .get(&date)
+                .into_iter()
+                .flatten()
+                .map(|event| json_string(event))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(
+                "{{\"date\":{},\"weather\":{},\"events\":[{}]}}",
+                json_string(&date.iso_label()),
+                weather,
+                events
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let news = headlines
+        .iter()
+        .map(|headline| json_string(headline))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!(
+        "{{\"schema_version\":2,\"generated_at\":{},\"stale_after_seconds\":{STALE_AFTER_SECONDS},\"weather_attribution\":{},\"days\":[{}],\"news\":[{}]}}",
+        json_string(generated_at),
+        json_string(WEATHER_ATTRIBUTION),
+        days,
+        news
+    )
+}
+
+fn write_atomic(path: &Path, contents: &[u8]) -> AppResult<()> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
+    let file_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy())
+        .unwrap_or_else(|| "dashboard-data.json".into());
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let temporary =
+        path.with_file_name(format!(".{file_name}.{}.{}.tmp", std::process::id(), nonce));
+    let write_result = (|| -> std::io::Result<()> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)?;
+        file.write_all(contents)?;
+        file.flush()?;
+        Ok(())
+    })();
+    if let Err(error) = write_result {
+        let _ = fs::remove_file(&temporary);
+        return Err(format!("cannot write {}: {error}", temporary.display()).into());
+    }
+    if let Err(error) = fs::rename(&temporary, path) {
+        let _ = fs::remove_file(&temporary);
+        return Err(format!("cannot replace {}: {error}", path.display()).into());
+    }
+    Ok(())
+}
+
+fn into_object(value: JsonValue, field: &str) -> AppResult<BTreeMap<String, JsonValue>> {
+    match value {
+        JsonValue::Object(object) => Ok(object),
+        _ => Err(format!("{field} must be an object").into()),
+    }
+}
+
+fn into_array(value: JsonValue, field: &str) -> AppResult<Vec<JsonValue>> {
+    match value {
+        JsonValue::Array(values) => Ok(values),
+        _ => Err(format!("{field} must be an array").into()),
+    }
+}
+
+fn into_string(value: JsonValue, field: &str) -> AppResult<String> {
+    match value {
+        JsonValue::String(value) => Ok(value),
+        _ => Err(format!("{field} must be a string").into()),
+    }
+}
+
+fn into_number(value: JsonValue, field: &str) -> AppResult<String> {
+    match value {
+        JsonValue::Number(value) => Ok(value),
+        _ => Err(format!("{field} must be a number").into()),
+    }
+}
+
+fn take(object: &mut BTreeMap<String, JsonValue>, key: &str) -> AppResult<JsonValue> {
+    object
+        .remove(key)
+        .ok_or_else(|| format!("missing required field '{key}'").into())
+}
+
+fn json_string(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len() + 2);
+    escaped.push('"');
+    for character in value.chars() {
+        match character {
+            '"' => escaped.push_str("\\\""),
+            '\\' => escaped.push_str("\\\\"),
+            '\n' => escaped.push_str("\\n"),
+            '\r' => escaped.push_str("\\r"),
+            '\t' => escaped.push_str("\\t"),
+            character if character <= '\u{001f}' => {
+                escaped.push_str(&format!("\\u{:04x}", character as u32))
+            }
+            character => escaped.push(character),
+        }
+    }
+    escaped.push('"');
+    escaped
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{merge_and_write, parse_settings, parse_weather_response};
+    use crate::calendar::CalendarDate;
+    use crate::data::parse_data;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    const WEATHER_FIXTURE: &str = include_str!("../tests/fixtures/open-meteo-daily.json");
+    const NEWS_FIXTURE: &str = include_str!("../tests/fixtures/nhk-news-rss.xml");
+
+    fn temporary_path(label: &str) -> PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "wallpaper-dashboard-refresh-{}-{label}-{nonce}.json",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn parses_weather_fixture() {
+        let weather = parse_weather_response(WEATHER_FIXTURE).unwrap();
+        let today = CalendarDate {
+            year: 2026,
+            month: 12,
+            day: 15,
+        };
+        assert_eq!(
+            weather.get(&today).map(String::as_str),
+            Some("晴れ 9° / 2°")
+        );
+        assert_eq!(weather.len(), 2);
+    }
+
+    #[test]
+    fn settings_require_valid_coordinates_and_timezone() {
+        let settings =
+            parse_settings("latitude=35.6812\nlongitude=139.7671\ntimezone=Asia/Tokyo\n").unwrap();
+        assert_eq!(settings.latitude, 35.6812);
+        assert_eq!(settings.timezone, "Asia/Tokyo");
+        assert!(parse_settings("latitude=\nlongitude=139\ntimezone=Asia/Tokyo\n").is_err());
+        assert!(parse_settings("latitude=91\nlongitude=0\ntimezone=Asia/Tokyo\n").is_err());
+    }
+
+    #[test]
+    fn merge_preserves_events_adds_attribution_and_leaves_out_forecast_gap() {
+        let path = temporary_path("merge");
+        fs::write(
+            &path,
+            include_str!("../examples/calendar-dashboard-data-v2.json"),
+        )
+        .unwrap();
+        let today = CalendarDate {
+            year: 2026,
+            month: 12,
+            day: 15,
+        };
+        let report = merge_and_write(
+            WEATHER_FIXTURE,
+            NEWS_FIXTURE,
+            &path,
+            today,
+            "2026-12-15T00:00:00Z",
+        )
+        .unwrap();
+        let output = fs::read_to_string(&path).unwrap();
+        let snapshot = parse_data(&output).unwrap();
+        let calendar = snapshot.calendar.unwrap();
+        let today_data = calendar.days.iter().find(|day| day.date == today).unwrap();
+        assert_eq!(today_data.weather.as_deref(), Some("晴れ 9° / 2°"));
+        assert_eq!(
+            today_data.events,
+            vec![
+                "09:30 定例ミーティング",
+                "14:00 設計レビュー",
+                "18:30 買い物"
+            ]
+        );
+        assert!(calendar.weather_attribution.unwrap().contains("Open-Meteo"));
+        assert_eq!(calendar.news.len(), 3);
+        let forecast_gap = today.add_days(2);
+        assert!(calendar
+            .days
+            .iter()
+            .find(|day| day.date == forecast_gap)
+            .unwrap()
+            .weather
+            .is_none());
+        assert_eq!(report.weather_days, 2);
+        assert_eq!(report.news_items, 3);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn failed_response_does_not_replace_existing_data() {
+        let path = temporary_path("failure");
+        let previous = include_str!("../examples/calendar-dashboard-data-v2.json");
+        fs::write(&path, previous).unwrap();
+        let result = merge_and_write(
+            WEATHER_FIXTURE,
+            "{",
+            &path,
+            CalendarDate {
+                year: 2026,
+                month: 12,
+                day: 15,
+            },
+            "2026-12-15T00:00:00Z",
+        );
+        assert!(result.is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), previous);
+        fs::remove_file(path).unwrap();
+    }
+}

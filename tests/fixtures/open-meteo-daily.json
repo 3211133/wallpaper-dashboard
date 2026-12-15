@@ -1,0 +1,8 @@
+{
+  "daily": {
+    "time": ["2026-12-15", "2026-12-16"],
+    "weather_code": [0, 61],
+    "temperature_2m_max": [9.4, 8.1],
+    "temperature_2m_min": [2.2, 4.0]
+  }
+}

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>NHKニュース</title>
+    <item>
+      <title>国内ニュース &amp; 天気の最新情報</title>
+      <link>https://www.nhk.or.jp/example/1</link>
+    </item>
+    <item>
+      <title><![CDATA[東京の交通・防災情報]]></title>
+      <link>https://www.nhk.or.jp/example/2</link>
+    </item>
+    <item>
+      <title>経済ニュース&#x30FB;企業動向</title>
+      <link>https://www.nhk.or.jp/example/3</link>
+    </item>
+    <item>
+      <title>国内ニュース &amp; 天気の最新情報</title>
+      <link>https://www.nhk.or.jp/example/4</link>
+    </item>
+    <item>
+      <title>余分な4件目は表示しない</title>
+      <link>https://www.nhk.or.jp/example/5</link>
+    </item>
+  </channel>
+</rss>

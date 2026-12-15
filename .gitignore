@@ -1,0 +1,9 @@
+/data-sources.ini
+/data/
+/logs/
+/target/
+/wallpaper.bmp
+/wallpaper.bmp.state
+/wallpaper.bmp.tmp
+*.tmp
+*.bak

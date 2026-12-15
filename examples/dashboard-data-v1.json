@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-13T20:00:00+09:00",
+  "items": [
+    {
+      "id": "system-health",
+      "label": "SYSTEM",
+      "value": "Online",
+      "state": "ok",
+      "source": "sample",
+      "updated_at": "2026-12-13T19:59:30+09:00",
+      "stale_after_seconds": 300,
+      "detail": null
+    },
+    {
+      "id": "next-task",
+      "label": "NEXT TASK",
+      "value": "Connect local JSON data",
+      "state": "warning",
+      "source": "sample",
+      "updated_at": "2026-12-13T19:58:00+09:00",
+      "stale_after_seconds": 900,
+      "detail": "Sample only; no external service is connected."
+    },
+    {
+      "id": "agent-status",
+      "label": "AGENT",
+      "value": null,
+      "state": "unknown",
+      "source": "sample",
+      "updated_at": null,
+      "stale_after_seconds": 0,
+      "detail": "No live agent status is available."
+    }
+  ]
+}

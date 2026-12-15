@@ -1,0 +1,5 @@
+# Copy this file to data-sources.ini and set the location.
+# Set the coordinates for the place whose forecast should appear.
+latitude=
+longitude=
+timezone=Asia/Tokyo
