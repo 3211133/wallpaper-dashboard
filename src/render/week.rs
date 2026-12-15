@@ -1,6 +1,6 @@
 //! One calendar week: seven day cells with date, holiday, weather and events.
 
-use super::canvas::{draw_calendar_line, percentage_pixels, Canvas};
+use super::canvas::{corner_radius, draw_calendar_line, percentage_pixels, Canvas};
 use super::weather_icon;
 use crate::calendar::CalendarDate;
 use crate::data::CalendarSnapshot;
@@ -42,18 +42,22 @@ pub(super) fn draw_week(
         } else {
             [25, 35, 50]
         };
-        canvas.rect(x, cell_y, column_width, cell_height, cell_color);
-        canvas.rect(
-            x,
-            cell_y,
-            column_width,
-            if is_today { 3 } else { 1 },
-            if is_today {
-                layout.accent
-            } else {
-                layout.muted
-            },
-        );
+        let radius = corner_radius(canvas_height).min(column_width / 24).max(3);
+        if is_today {
+            // Today: a thin accent outline around the cell.
+            let border = (canvas_height / 540).max(2);
+            canvas.round_rect(x, cell_y, column_width, cell_height, radius, layout.accent);
+            canvas.round_rect(
+                x + border,
+                cell_y + border,
+                column_width - border * 2,
+                cell_height - border * 2,
+                radius - border,
+                cell_color,
+            );
+        } else {
+            canvas.round_rect(x, cell_y, column_width, cell_height, radius, cell_color);
+        }
 
         let text_x = x + padding;
         let text_width = (column_width - padding * 2).max(1);
@@ -78,22 +82,36 @@ pub(super) fn draw_week(
                 color
             }
         };
-        let day_label = format!(
-            "{:02}/{:02}（{}）",
-            date.month,
-            date.day,
-            date.weekday_label()
-        );
-        draw_calendar_line(
-            canvas,
+        // Large day number; the month only where it changes or a row starts.
+        let number = if column == 0 || date.day == 1 {
+            format!("{}/{}", date.month, date.day)
+        } else {
+            date.day.to_string()
+        };
+        let number_font = date_font * 8 / 5;
+        canvas.system_text(
             text_x,
-            &mut text_y,
+            text_y,
             text_width,
-            text_bottom,
-            date_font,
+            number_font,
             fade(day_color),
-            &day_label,
+            &number,
         )?;
+        // Weekday, small, on the right and level with the number's foot.
+        let weekday_color = if day_color == layout.text {
+            layout.muted
+        } else {
+            day_color
+        };
+        canvas.system_text_right(
+            text_x,
+            text_y + number_font - date_font,
+            text_width,
+            date_font,
+            fade(weekday_color),
+            date.weekday_label(),
+        )?;
+        text_y += number_font + 6;
         if let Some(name) = holiday {
             draw_calendar_line(
                 canvas,
@@ -158,7 +176,8 @@ pub(super) fn draw_week(
                     )?;
                 }
             }
-            _ => line(canvas, info_font, layout.muted, "予定なし")?,
+            // An empty cell already says "nothing planned".
+            _ => {}
         }
     }
     Ok(())

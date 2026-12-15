@@ -37,6 +37,75 @@ impl Canvas {
         }
     }
 
+    /// Filled rectangle with anti-aliased corners of `radius` pixels.
+    pub(super) fn round_rect(
+        &mut self,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        radius: i32,
+        color: [u8; 3],
+    ) {
+        let radius = radius.clamp(0, width.min(height) / 2);
+        if radius == 0 {
+            self.rect(x, y, width, height, color);
+            return;
+        }
+        // Straight parts first, then the four corners pixel by pixel.
+        self.rect(x + radius, y, width - radius * 2, height, color);
+        self.rect(x, y + radius, radius, height - radius * 2, color);
+        self.rect(
+            x + width - radius,
+            y + radius,
+            radius,
+            height - radius * 2,
+            color,
+        );
+        const SAMPLES: i32 = 4;
+        let r = radius as f32;
+        let corners = [
+            (x, y, x + radius, y + radius),
+            (x + width - radius, y, x + width - radius, y + radius),
+            (x, y + height - radius, x + radius, y + height - radius),
+            (
+                x + width - radius,
+                y + height - radius,
+                x + width - radius,
+                y + height - radius,
+            ),
+        ];
+        for (left, top, center_x, center_y) in corners {
+            for row in top.max(0)..(top + radius).min(self.height as i32) {
+                for column in left.max(0)..(left + radius).min(self.width as i32) {
+                    let mut covered = 0;
+                    for sample_y in 0..SAMPLES {
+                        for sample_x in 0..SAMPLES {
+                            let px = column as f32 + (sample_x as f32 + 0.5) / SAMPLES as f32;
+                            let py = row as f32 + (sample_y as f32 + 0.5) / SAMPLES as f32;
+                            let dx = px - center_x as f32;
+                            let dy = py - center_y as f32;
+                            if dx * dx + dy * dy <= r * r {
+                                covered += 1;
+                            }
+                        }
+                    }
+                    if covered == 0 {
+                        continue;
+                    }
+                    let total = (SAMPLES * SAMPLES) as u32;
+                    let offset = (row as usize * self.width as usize + column as usize) * 3;
+                    let covered = covered as u32;
+                    for (target, value) in self.pixels[offset..offset + 3].iter_mut().zip(color) {
+                        *target = ((u32::from(value) * covered
+                            + u32::from(*target) * (total - covered))
+                            / total) as u8;
+                    }
+                }
+            }
+        }
+    }
+
     pub(super) fn text(&mut self, x: i32, y: i32, value: &str, scale: i32, color: [u8; 3]) {
         let mut cursor = x;
         for character in value.chars() {
@@ -110,6 +179,20 @@ impl Canvas {
             align,
         )
     }
+}
+
+/// Corner radius of panels and large cells.
+pub(super) fn corner_radius(canvas_height: i32) -> i32 {
+    (canvas_height / 120).max(4)
+}
+
+/// `numerator / denominator` of the way from `from` to `to`.
+pub(super) fn mix(from: [u8; 3], to: [u8; 3], numerator: u16, denominator: u16) -> [u8; 3] {
+    std::array::from_fn(|channel| {
+        ((u16::from(from[channel]) * (denominator - numerator)
+            + u16::from(to[channel]) * numerator)
+            / denominator) as u8
+    })
 }
 
 pub(super) fn percentage_pixels(value: u32, canvas_height: i32) -> i32 {

@@ -31,7 +31,6 @@ pub fn render_bmp(
     path: &Path,
 ) -> AppResult<()> {
     let mut canvas = Canvas::new(config.width, config.height, layout.background);
-    let width = config.width as i32;
     let height = config.height as i32;
     let placed = layout.resolve(config.width, config.height)?;
     let padding = (height / 100).clamp(4, 10);
@@ -42,7 +41,6 @@ pub fn render_bmp(
     };
     let dates = current_three_weeks(today);
 
-    canvas.rect(0, 0, width, (height / 180).max(4), layout.accent);
     for item in &placed {
         let region = item.region;
         match item.kind {
