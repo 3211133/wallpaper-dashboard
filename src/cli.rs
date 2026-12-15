@@ -21,7 +21,7 @@ const DEFAULT_LAYOUT_SOURCE: &str = "layouts/calendar-dashboard.xml";
 const DEFAULT_LAYOUT_IR: &str = "layouts/calendar-dashboard.compiled.xml";
 const DEFAULT_INTERVAL_MINUTES: u32 = 1;
 // Bump this when the same render model can produce different pixels.
-const RENDERER_FORMAT_VERSION: &str = "14";
+const RENDERER_FORMAT_VERSION: &str = "15";
 const UPDATE_STATE_FORMAT: &str = "v3";
 
 struct Options {

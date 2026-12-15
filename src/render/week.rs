@@ -21,37 +21,14 @@ pub(super) fn draw_week(
     calendar: Option<&CalendarSnapshot>,
     canvas_height: i32,
 ) -> AppResult<()> {
-    let week_names = ["今週", "来週", "再来週"];
     let week_index = usize::from(week.offset);
     let is_current_week = week_index == 0;
-    let row_height = week_region.height.max(1);
     let column_gap = (week_region.width / 240).clamp(4, 12);
     let column_width = ((week_region.width - column_gap * 6).max(7) / 7).max(1);
-    let first_date = dates[week_index * 7];
-    let last_date = dates[week_index * 7 + 6];
-    let row_font = percentage_pixels(week.title_size, canvas_height);
     let date_font = percentage_pixels(week.date_size, canvas_height);
     let info_font = percentage_pixels(week.detail_size, canvas_height);
-    let label_height = row_font + padding;
-    let stale = is_current_week && calendar.is_some_and(|snapshot| snapshot.stale);
-    let mut title = format!(
-        "{}  {:02}/{:02}〜{:02}/{:02}",
-        week_names[week_index], first_date.month, first_date.day, last_date.month, last_date.day
-    );
-    if stale {
-        title.push_str("　・データが古い");
-    }
-    canvas.system_text(
-        week_region.x,
-        week_region.y,
-        week_region.width,
-        row_font,
-        if stale { [240, 177, 70] } else { layout.accent },
-        &title,
-    )?;
-
-    let cell_y = week_region.y + label_height;
-    let cell_height = (row_height - label_height - padding / 2).max(1);
+    let cell_y = week_region.y;
+    let cell_height = week_region.height.max(1);
     for column in 0..7 {
         let date = dates[week_index * 7 + column];
         let x = week_region.x + column as i32 * (column_width + column_gap);
@@ -130,15 +107,16 @@ pub(super) fn draw_week(
             )?;
         }
 
-        // The week after next is too far out for a forecast: no weather row.
+        // Weather sits in the bottom-right corner so dates and events line
+        // up across the week whether or not a forecast exists. The week
+        // after next is too far out for a forecast.
         let weather = day
             .and_then(|entry| entry.weather.as_deref())
             .filter(|value| week.offset < 2 && !value.trim().is_empty());
         if let Some(weather) = weather {
-            draw_weather_line(
+            draw_weather_corner(
                 canvas,
                 text_x,
-                &mut text_y,
                 text_width,
                 text_bottom,
                 info_font,
@@ -146,6 +124,11 @@ pub(super) fn draw_week(
                 weather,
             )?;
         }
+        let text_bottom = if week.offset < 2 {
+            text_bottom - weather_corner_height(info_font)
+        } else {
+            text_bottom
+        };
 
         let mut line = |canvas: &mut Canvas, font: i32, color: [u8; 3], text: &str| {
             draw_calendar_line(
@@ -181,32 +164,43 @@ pub(super) fn draw_week(
     Ok(())
 }
 
-/// Weather icon followed by the temperatures, e.g. [icon] 9° / 5°. The
-/// condition word is left to the icon; unknown conditions keep their text.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn draw_weather_line(
+fn weather_icon_size(font_height: i32) -> i32 {
+    (font_height * 2).max(14)
+}
+
+/// Height kept free at the bottom of a cell for the weather corner.
+fn weather_corner_height(font_height: i32) -> i32 {
+    weather_icon_size(font_height) + 4
+}
+
+/// Weather icon with the temperatures to its left, e.g. 9° / 5° [icon],
+/// right-aligned on the cell's bottom edge. Unknown conditions keep their
+/// text.
+fn draw_weather_corner(
     canvas: &mut Canvas,
     x: i32,
-    y: &mut i32,
     width: i32,
     bottom: i32,
     font_height: i32,
     color: [u8; 3],
     weather: &str,
 ) -> AppResult<()> {
+    let icon_size = weather_icon_size(font_height);
+    let top = bottom - icon_size;
+    let text_y = top + (icon_size - font_height) / 2 - 2;
     let Some(icon) = weather_icon::icon_for_weather(weather) else {
-        return draw_calendar_line(canvas, x, y, width, bottom, font_height, color, weather);
+        return canvas.system_text_right(x, text_y, width, font_height, color, weather);
     };
-    let icon_size = (font_height * 2).max(14);
-    if *y + icon_size + 4 > bottom {
+    let icon_x = x + width - icon_size;
+    if icon_x < x {
         return Ok(());
     }
     weather_icon::draw(
         &mut canvas.pixels,
         canvas.width,
         canvas.height,
-        x,
-        *y,
+        icon_x,
+        top,
         icon_size,
         icon,
     );
@@ -214,15 +208,12 @@ pub(super) fn draw_weather_line(
         .split_once(char::is_whitespace)
         .map(|(_, rest)| rest.trim())
         .unwrap_or("");
-    let text_x = x + icon_size + icon_size / 4;
-    canvas.system_text(
-        text_x,
-        *y + (icon_size - font_height) / 2,
-        (width - (text_x - x)).max(1),
+    canvas.system_text_right(
+        x,
+        text_y,
+        (icon_x - icon_size / 4 - x).max(1),
         font_height,
         color,
         temperatures,
-    )?;
-    *y += icon_size + 4;
-    Ok(())
+    )
 }

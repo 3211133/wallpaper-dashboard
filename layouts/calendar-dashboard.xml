@@ -18,13 +18,13 @@
     padding="3.00%"
     gap="1.50%">
   <row weight="1" gap="1.00%">
-    <battery weight="3" font-size="2.50%" />
-    <clock weight="1" date-size="2.00%" time-size="8.50%" />
+    <clock weight="1" date-size="2.40%" time-size="8.50%" />
+    <battery weight="2" font-size="2.00%" />
   </row>
-  <week weight="2" offset="0" title-size="2.10%" date-size="1.60%" detail-size="1.40%" />
+  <week weight="2" offset="0" date-size="2.00%" detail-size="1.60%" />
   <row weight="1" gap="1.00%">
-    <week offset="1" title-size="1.40%" date-size="1.10%" detail-size="0.90%" />
-    <week offset="2" title-size="1.40%" date-size="1.10%" detail-size="0.90%" />
+    <week offset="1" date-size="1.60%" detail-size="1.20%" />
+    <week offset="2" date-size="1.60%" detail-size="1.20%" />
   </row>
   <news weight="2" title="ニュース" font-size="1.60%" max-items="20" columns="2" />
 </wallpaper>

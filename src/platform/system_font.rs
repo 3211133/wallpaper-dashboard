@@ -15,6 +15,7 @@ pub fn draw_text(
     font_height: i32,
     color: [u8; 3],
     value: &str,
+    right_aligned: bool,
 ) -> AppResult<()> {
     if value.is_empty() || max_width <= 0 || font_height <= 0 || x >= canvas_width as i32 {
         return Ok(());
@@ -213,12 +214,16 @@ pub fn draw_text(
         const DT_SINGLELINE: u32 = 0x0020;
         const DT_END_ELLIPSIS: u32 = 0x8000;
         const DT_NOPREFIX: u32 = 0x0800;
+        const DT_RIGHT: u32 = 0x0002;
         let drawn = DrawTextW(
             dc.0,
             wide_text.as_ptr(),
             wide_text.len() as i32,
             &mut rect,
-            DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+            DT_SINGLELINE
+                | DT_END_ELLIPSIS
+                | DT_NOPREFIX
+                | if right_aligned { DT_RIGHT } else { 0 },
         );
 
         SelectObject(dc.0, old_font);
@@ -258,6 +263,7 @@ pub fn draw_text(
     _font_height: i32,
     _color: [u8; 3],
     _value: &str,
+    _right_aligned: bool,
 ) -> AppResult<()> {
     Err("system font drawing is supported only on Windows".into())
 }

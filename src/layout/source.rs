@@ -220,21 +220,13 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
         "week" => {
             reject_unknown_attributes(
                 element,
-                &[
-                    "weight",
-                    "offset",
-                    "title-size",
-                    "date-size",
-                    "detail-size",
-                    "max-events",
-                ],
+                &["weight", "offset", "date-size", "detail-size", "max-events"],
             )?;
             let offset = integer_attribute(element, "offset", 0, 2)?
                 .ok_or_else(|| missing(element, "offset"))? as u8;
             let default_events = if offset == 0 { 2 } else { 1 };
             NodeKind::Week(WeekLayout {
                 offset,
-                title_size: font_attribute(element, "title-size")?,
                 date_size: font_attribute(element, "date-size")?,
                 detail_size: font_attribute(element, "detail-size")?,
                 max_events: integer_attribute(element, "max-events", 0, 5)?
@@ -330,9 +322,8 @@ fn write_node(output: &mut String, node: &Node, depth: usize) {
             format_percent(clock.time_size)
         ),
         NodeKind::Week(week) => format!(
-            "offset=\"{}\" title-size=\"{}\" date-size=\"{}\" detail-size=\"{}\" max-events=\"{}\"",
+            "offset=\"{}\" date-size=\"{}\" detail-size=\"{}\" max-events=\"{}\"",
             week.offset,
-            format_percent(week.title_size),
             format_percent(week.date_size),
             format_percent(week.detail_size),
             week.max_events
@@ -753,10 +744,10 @@ mod tests {
             <battery weight="3" font-size="2%" />
             <clock date-size="2%" time-size="8%" />
           </row>
-          <week weight="2" offset="0" title-size="2%" date-size="1.5%" detail-size="1%" />
+          <week weight="2" offset="0" date-size="1.5%" detail-size="1%" />
           <row weight="1">
-            <week offset="1" title-size="1.5%" date-size="1%" detail-size="1%" />
-            <week offset="2" title-size="1.5%" date-size="1%" detail-size="1%" />
+            <week offset="1" date-size="1%" detail-size="1%" />
+            <week offset="2" date-size="1%" detail-size="1%" />
           </row>
           <news weight="2" title="ニュース" font-size="1.5%" max-items="3" />
         </wallpaper>"##;
@@ -822,7 +813,7 @@ mod tests {
             ("<spacer weight=\"0\" />", "weight must be an integer"),
             ("<spacer width=\"10%\" />", "unknown attribute 'width'"),
             (
-                "<week offset=\"3\" title-size=\"1%\" date-size=\"1%\" detail-size=\"1%\" />",
+                "<week offset=\"3\" date-size=\"1%\" detail-size=\"1%\" />",
                 "offset must be an integer from 0 to 2",
             ),
             ("<row gap=\"25%\"><spacer /></row>", "gap must be between"),

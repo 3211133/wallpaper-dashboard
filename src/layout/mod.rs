@@ -66,7 +66,6 @@ pub struct ClockLayout {
 pub struct WeekLayout {
     /// 0 = this week, 1 = next week, 2 = the week after.
     pub offset: u8,
-    pub title_size: u32,
     pub date_size: u32,
     pub detail_size: u32,
     pub max_events: u8,
@@ -292,7 +291,6 @@ mod tests {
             weight,
             kind: NodeKind::Week(WeekLayout {
                 offset,
-                title_size: 200,
                 date_size: 150,
                 detail_size: 100,
                 max_events: 1,

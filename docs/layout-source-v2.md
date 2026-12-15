@@ -38,10 +38,10 @@ cargo run --release --offline -- render --layout layouts/calendar-dashboard.xml 
     <battery weight="3" font-size="2.50%" />
     <clock date-size="2.00%" time-size="8.50%" />
   </row>
-  <week weight="2" offset="0" title-size="2.10%" date-size="1.60%" detail-size="1.40%" />
+  <week weight="2" offset="0" date-size="1.60%" detail-size="1.40%" />
   <row weight="1" gap="1.00%">
-    <week offset="1" title-size="1.40%" date-size="1.10%" detail-size="0.90%" />
-    <week offset="2" title-size="1.40%" date-size="1.10%" detail-size="0.90%" />
+    <week offset="1" date-size="1.10%" detail-size="0.90%" />
+    <week offset="2" date-size="1.10%" detail-size="0.90%" />
   </row>
   <news weight="2" title="ニュース" font-size="1.60%" max-items="20" columns="2" />
 </wallpaper>
@@ -65,7 +65,7 @@ cargo run --release --offline -- render --layout layouts/calendar-dashboard.xml 
 | `spacer` | `weight` | 何も描かない空き |
 | `battery` | `weight`、`font-size` | 接続中Bluetooth機器の電池残量。機器がなければ何も描かない |
 | `clock` | `weight`、`date-size`、`time-size` | 日付と時刻を右寄せで表示する |
-| `week` | `weight`、`offset`（0=今週, 1=来週, 2=再来週）、`title-size`、`date-size`、`detail-size`、`max-events` | 日曜始まりの1週間7日分。各日に日付、祝日名、天気（アイコンと最高/最低気温、今週と来週のみ）、予定を並べる。日曜・祝日と土曜の日付は `holiday` / `saturday` 色、過ぎた日は薄くする。`max-events` の既定は今週2件、それ以外1件 |
+| `week` | `weight`、`offset`（0=今週, 1=来週, 2=再来週）、`date-size`、`detail-size`、`max-events` | 日曜始まりの1週間7日分。週の見出しは付けない。各マスの左上に日付と祝日名、その下に予定、右下に天気（最高/最低気温とアイコン、今週と来週のみ）を置く。天気の有無にかかわらず予定の位置はそろう。日曜・祝日と土曜の日付は `holiday` / `saturday` 色、過ぎた日は薄くする。`max-events` の既定は今週2件、それ以外1件 |
 | `news` | `weight`、`title`、`font-size`、`max-items`（1〜20）、`columns`（1〜4、既定1） | JSON v2の見出しと天気の出典。見出しは上から下へ詰め、列が埋まったら右の列へ進む。領域に入りきらない分は描かない |
 
 値の範囲：`weight` は1〜1000の整数（既定1）、`gap`・`padding` は0〜20%（既定0%）、文字サイズは0.25〜10%、`max-events` は0〜5。
@@ -86,7 +86,7 @@ cargo run --release --offline -- render --layout layouts/calendar-dashboard.xml 
 |---|---|
 | `header`（実際には電池残量だけを表示していた。`subtitle-size` は未使用） | `battery font-size` |
 | `calendar` の `current-week-share` / `future-week-share` | `week` 要素3つと、それを囲む `row`/`column` の `weight` |
-| `calendar` の `*-current` / `*-future` 文字サイズ | 各 `week` の `title-size` / `date-size` / `detail-size` |
+| `calendar` の `*-current` / `*-future` 文字サイズ | 各 `week` の `date-size` / `detail-size`（見出しは廃止） |
 | 各要素の `x/y/width/height` | `weight`、`gap`、`padding` |
 | `layouts/calendar-dashboard.ir`（key=value形式） | `layouts/calendar-dashboard.compiled.xml` |
 

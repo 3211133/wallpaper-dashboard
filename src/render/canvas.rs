@@ -79,6 +79,31 @@ impl Canvas {
             font_height,
             color,
             value,
+            false,
+        )
+    }
+
+    /// Like `system_text`, but the text ends at the right edge of the box.
+    pub(super) fn system_text_right(
+        &mut self,
+        x: i32,
+        y: i32,
+        max_width: i32,
+        font_height: i32,
+        color: [u8; 3],
+        value: &str,
+    ) -> AppResult<()> {
+        crate::platform::system_font::draw_text(
+            &mut self.pixels,
+            self.width,
+            self.height,
+            x,
+            y,
+            max_width,
+            font_height,
+            color,
+            value,
+            true,
         )
     }
 }

@@ -40,13 +40,20 @@ pub(super) fn draw_news(
     let news_x = news_region.x + padding;
     let news_width = (news_region.width - padding * 2).max(1);
     let mut news_text_y = news_region.y + padding;
+    // The data file is past its refresh window: say so next to the heading.
+    let stale = calendar.is_some_and(|snapshot| snapshot.stale);
+    let heading = if stale {
+        format!("{}　・データが古い", news.title)
+    } else {
+        news.title.clone()
+    };
     canvas.system_text(
         news_x,
         news_text_y,
         news_width,
         news_font,
-        layout.accent,
-        &news.title,
+        if stale { [240, 177, 70] } else { layout.accent },
+        &heading,
     )?;
     news_text_y += news_font + padding;
     let headlines = calendar
@@ -69,14 +76,15 @@ pub(super) fn draw_news(
         let columns = i32::from(news.columns.max(1));
         let column_gap = padding * 3;
         let column_width = ((news_width - column_gap * (columns - 1)) / columns).max(1);
-        let capacity = rows * columns as usize;
-        for (index, headline) in headlines
-            .iter()
-            .take(news.max_items.min(capacity))
-            .enumerate()
-        {
-            let column = (index / rows.max(1)) as i32;
-            let row = (index % rows.max(1)) as i32;
+        let shown = headlines
+            .len()
+            .min(news.max_items)
+            .min(rows * columns as usize);
+        // Fill the columns evenly (e.g. 9 + 9) instead of the first one full.
+        let rows = shown.div_ceil(columns as usize).max(1);
+        for (index, headline) in headlines.iter().take(shown).enumerate() {
+            let column = (index / rows) as i32;
+            let row = (index % rows) as i32;
             canvas.system_text(
                 news_x + column * (column_width + column_gap),
                 news_text_y + row * row_height,
