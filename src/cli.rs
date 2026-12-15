@@ -16,7 +16,7 @@ use std::time::{Instant, UNIX_EPOCH};
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
 const DEFAULT_CONFIG: &str = "dashboard.ini";
-const DEFAULT_OUTPUT: &str = "wallpaper.bmp";
+const DEFAULT_OUTPUT: &str = "wallpaper.png";
 const DEFAULT_LAYOUT_SOURCE: &str = "layouts/calendar-dashboard.xml";
 const DEFAULT_LAYOUT_IR: &str = "layouts/calendar-dashboard.compiled.xml";
 const DEFAULT_INTERVAL_MINUTES: u32 = 1;
@@ -415,7 +415,7 @@ fn update_state_path(output_path: &std::path::Path) -> std::path::PathBuf {
     let file_name = output_path
         .file_name()
         .map(|name| name.to_string_lossy())
-        .unwrap_or_else(|| "wallpaper.bmp".into());
+        .unwrap_or_else(|| "wallpaper.png".into());
     output_path.with_file_name(format!("{file_name}.state"))
 }
 

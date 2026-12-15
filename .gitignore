@@ -3,8 +3,11 @@
 /logs/
 /target/
 /wallpaper.bmp
+/wallpaper.png
 /wallpaper.bmp.state
+/wallpaper.png.state
 /wallpaper.bmp.tmp
+/wallpaper.png.tmp
 *.tmp
 *.bak
 /bluetooth-devices.ini

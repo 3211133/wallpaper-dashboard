@@ -18,7 +18,7 @@ layouts/calendar-dashboard.xml          編集する元ファイル
 layouts/calendar-dashboard.compiled.xml 正規化したXML（render / update / 定期タスクが読む）
         │ + JSON v2 + 現在時刻 + Bluetooth残量
         ▼
-wallpaper.bmp
+wallpaper.png
 ```
 
 編集途中のXMLが定期タスクに読まれないよう、確定版（compiled）を分けて残す。確定版は同じXML文法で、省略した既定値もすべて書き出した正規化済みの形にする。直接編集しない。

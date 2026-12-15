@@ -7,3 +7,6 @@ description = "A small Windows desktop wallpaper dashboard renderer"
 [[bin]]
 name = "wallpaper-dashboard"
 path = "src/main.rs"
+
+[dependencies]
+png = "0.18.1"

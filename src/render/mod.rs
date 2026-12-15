@@ -2,11 +2,11 @@
 //! region to its component.
 
 mod battery;
-mod bmp;
 mod canvas;
 mod clock;
 mod device_icon;
 mod news;
+mod output;
 mod vector;
 pub mod weather_icon;
 mod week;
@@ -79,5 +79,5 @@ pub fn render_bmp(
         }
     }
 
-    bmp::write_bmp_atomic(&canvas, path)
+    output::write_image_atomic(&canvas, path)
 }

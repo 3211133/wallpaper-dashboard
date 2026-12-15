@@ -1,8 +1,10 @@
 # Wallpaper Dashboard
 
-Windows用の壁紙ダッシュボードです。Rust標準ライブラリだけで、編集可能なXMLレイアウトと設定・JSONデータからBMPを生成します。
+Windows用の壁紙ダッシュボードです。編集可能なXMLレイアウトと設定・JSONデータから壁紙のPNGを生成します。外部クレートはPNG出力の `png` だけで、ほかはRust標準ライブラリで書いています。
 
 ## はじめに
+
+最初のビルドだけはクレートの取得にネットワークが要ります（`cargo fetch`）。以後は `--offline` で動きます。
 
 ```powershell
 cargo build --release --offline
@@ -11,7 +13,7 @@ cargo run --release --offline -- compile-layout
 cargo run --release --offline -- render
 ```
 
-`wallpaper.bmp` を確認してから、壁紙として使う場合は次を実行します。
+`wallpaper.png` を確認してから、壁紙として使う場合は次を実行します。
 
 ```powershell
 cargo run --release --offline -- update

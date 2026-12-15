@@ -18,7 +18,7 @@
 
 `wallpaper-dashboard render [--config <path>] [--output <path>] [--data <path>] [-debug | --debug]`
 
-設定と確定済みレイアウト `layouts/calendar-dashboard.compiled.xml` を読み、壁紙画像を生成する。既定の入出力は `dashboard.ini` と `wallpaper.bmp`。`--data` は任意で、JSON v2（[calendar-data-v2.md](calendar-data-v2.md)）を読む。`--layout <xml>` を付けると、確定前のレイアウトXMLを直接読んでプレビューできる（`render` のみ）。デスクトップ設定は変更しない。
+設定と確定済みレイアウト `layouts/calendar-dashboard.compiled.xml` を読み、壁紙画像を生成する。既定の入出力は `dashboard.ini` と `wallpaper.png`。出力の拡張子が `.png` ならPNG（可逆圧縮、約0.3MB）、`.bmp` なら24ビットBMP（約6MB）で書く。`--data` は任意で、JSON v2（[calendar-data-v2.md](calendar-data-v2.md)）を読む。`--layout <xml>` を付けると、確定前のレイアウトXMLを直接読んでプレビューできる（`render` のみ）。デスクトップ設定は変更しない。
 
 ### `update`
 
