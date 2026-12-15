@@ -1,7 +1,6 @@
 use crate::clock::{now_local, LocalDateTime};
 use crate::config::{initialize, read_config, Config};
-use crate::data::DataSnapshot;
-use crate::data_provider::{read_snapshot, EmptyDataProvider, JsonFileProvider};
+use crate::data::{self, CalendarSnapshot};
 use crate::data_refresh;
 use crate::layout_ir;
 use crate::layout_source;
@@ -22,7 +21,7 @@ const DEFAULT_LAYOUT_SOURCE: &str = "layouts/calendar-dashboard.xml";
 const DEFAULT_LAYOUT_IR: &str = "layouts/calendar-dashboard.compiled.xml";
 const DEFAULT_INTERVAL_MINUTES: u32 = 1;
 // Bump this when the same render model can produce different pixels.
-const RENDERER_FORMAT_VERSION: &str = "13";
+const RENDERER_FORMAT_VERSION: &str = "14";
 const UPDATE_STATE_FORMAT: &str = "v3";
 
 struct Options {
@@ -34,7 +33,7 @@ struct Options {
 
 struct RenderInputs {
     config: Config,
-    data: Option<DataSnapshot>,
+    data: Option<CalendarSnapshot>,
     bluetooth_batteries: Vec<crate::bluetooth_battery::BluetoothBattery>,
     clock: LocalDateTime,
     layout: crate::layout::Layout,
@@ -267,9 +266,6 @@ fn update_fingerprint(inputs: &RenderInputs) -> String {
     );
     hash_field(&mut hash, b"width", &inputs.config.width.to_le_bytes());
     hash_field(&mut hash, b"height", &inputs.config.height.to_le_bytes());
-    hash_field(&mut hash, b"title", inputs.config.title.as_bytes());
-    hash_field(&mut hash, b"subtitle", inputs.config.subtitle.as_bytes());
-    hash_field(&mut hash, b"accent", &inputs.config.accent);
     hash_field(&mut hash, b"clock-year", &inputs.clock.year.to_le_bytes());
     hash_field(&mut hash, b"clock-month", &inputs.clock.month.to_le_bytes());
     hash_field(&mut hash, b"clock-day", &inputs.clock.day.to_le_bytes());
@@ -280,30 +276,18 @@ fn update_fingerprint(inputs: &RenderInputs) -> String {
         &inputs.clock.minute.to_le_bytes(),
     );
 
-    let uses_calendar_renderer = inputs
-        .data
-        .as_ref()
-        .map(|data| data.calendar.is_some())
-        .unwrap_or(true);
-    if uses_calendar_renderer {
-        hash_field(
-            &mut hash,
-            b"bluetooth-battery-count",
-            &inputs.bluetooth_batteries.len().to_le_bytes(),
-        );
-        for battery in &inputs.bluetooth_batteries {
-            hash_field(
-                &mut hash,
-                b"bluetooth-battery-name",
-                battery.name.as_bytes(),
-            );
-            hash_field(&mut hash, b"bluetooth-battery-percent", &[battery.percent]);
-        }
+    hash_field(
+        &mut hash,
+        b"bluetooth-battery-count",
+        &inputs.bluetooth_batteries.len().to_le_bytes(),
+    );
+    for battery in &inputs.bluetooth_batteries {
+        hash_field(&mut hash, b"bluetooth-battery-name", battery.name.as_bytes());
+        hash_field(&mut hash, b"bluetooth-battery-percent", &[battery.percent]);
     }
 
     match inputs.data.as_ref() {
-        Some(data) if data.calendar.is_some() => {
-            let calendar = data.calendar.as_ref().expect("calendar mode was checked");
+        Some(calendar) => {
             hash_field(&mut hash, b"data-mode", b"calendar-v2");
             hash_field(&mut hash, b"calendar-stale", &[u8::from(calendar.stale)]);
             hash_field(
@@ -338,23 +322,13 @@ fn update_fingerprint(inputs: &RenderInputs) -> String {
                 hash_field(&mut hash, b"calendar-news-index", &index.to_le_bytes());
                 hash_field(&mut hash, b"calendar-news", headline.as_bytes());
             }
+            hash_optional_field(
+                &mut hash,
+                b"weather-attribution",
+                calendar.weather_attribution.as_deref(),
+            );
         }
-        Some(data) if !data.items.is_empty() => {
-            hash_field(&mut hash, b"data-mode", b"json");
-            hash_field(&mut hash, b"item-count", &data.items.len().to_le_bytes());
-            for (index, item) in data.items.iter().enumerate() {
-                hash_field(&mut hash, b"item-index", &index.to_le_bytes());
-                hash_field(&mut hash, b"label", item.label.as_bytes());
-                hash_optional_field(&mut hash, b"value", item.value.as_deref());
-                hash_field(&mut hash, b"state", item.state.as_str().as_bytes());
-                hash_field(&mut hash, b"stale", &[u8::from(item.stale)]);
-                hash_optional_field(&mut hash, b"detail", item.detail.as_deref());
-            }
-        }
-        _ => {
-            hash_field(&mut hash, b"data-mode", b"static-config");
-            hash_field(&mut hash, b"status", inputs.config.status.as_bytes());
-        }
+        None => hash_field(&mut hash, b"data-mode", b"none"),
     }
 
     format!("{hash:016x}")
@@ -610,28 +584,21 @@ fn read_render_inputs(
         &format!("width={} height={}", config.width, config.height),
     )?;
 
-    let data = if let Some(data_path) = data_path {
-        logger.debug("data.read.started", "reading JSON data")?;
-        let provider = JsonFileProvider::new(data_path);
-        let data = read_snapshot(&provider)?.ok_or("JSON file provider returned no data")?;
-        let (calendar_days, news_items) = data
-            .calendar
-            .as_ref()
-            .map(|calendar| (calendar.days.len(), calendar.news.len()))
-            .unwrap_or((0, 0));
-        logger.debug(
-            "data.read.completed",
-            &format!(
-                "items={} calendar_days={} news_items={}",
-                data.items.len(),
-                calendar_days,
-                news_items
-            ),
-        )?;
-        Some(data)
-    } else {
-        let provider = EmptyDataProvider;
-        read_snapshot(&provider)?
+    let data = match data_path {
+        Some(data_path) => {
+            logger.debug("data.read.started", "reading JSON data")?;
+            let data = data::read_file(data_path)?;
+            logger.debug(
+                "data.read.completed",
+                &format!(
+                    "calendar_days={} news_items={}",
+                    data.days.len(),
+                    data.news.len()
+                ),
+            )?;
+            Some(data)
+        }
+        None => None,
     };
     logger.debug(
         "bluetooth.battery.read.started",

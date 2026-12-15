@@ -4,7 +4,6 @@ mod cli;
 mod clock;
 mod config;
 mod data;
-mod data_provider;
 mod data_refresh;
 mod layout;
 mod layout_ir;

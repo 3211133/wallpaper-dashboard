@@ -1,18 +1,13 @@
 use crate::calendar::CalendarDate;
 use std::collections::BTreeMap;
 use std::error::Error;
+use std::fs;
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
 pub const MAX_DATA_BYTES: u64 = 1_048_576;
 pub const MAX_NEWS_ITEMS: usize = 20;
-const MAX_ITEMS: usize = 32;
-
-#[derive(Debug)]
-pub struct DataSnapshot {
-    pub items: Vec<DataItem>,
-    pub calendar: Option<CalendarSnapshot>,
-}
 
 #[derive(Debug)]
 pub struct CalendarSnapshot {
@@ -29,44 +24,6 @@ pub struct CalendarDay {
     pub events: Vec<String>,
 }
 
-#[derive(Debug)]
-pub struct DataItem {
-    pub label: String,
-    pub value: Option<String>,
-    pub state: ItemState,
-    pub stale: bool,
-    pub detail: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub enum ItemState {
-    Ok,
-    Warning,
-    Error,
-    Unknown,
-}
-
-impl ItemState {
-    fn parse(value: &str) -> Result<Self, String> {
-        match value {
-            "ok" => Ok(Self::Ok),
-            "warning" => Ok(Self::Warning),
-            "error" => Ok(Self::Error),
-            "unknown" => Ok(Self::Unknown),
-            _ => Err(format!("invalid item state '{value}'")),
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Ok => "OK",
-            Self::Warning => "WARNING",
-            Self::Error => "ERROR",
-            Self::Unknown => "UNKNOWN",
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 pub(crate) enum JsonValue {
     Null,
@@ -81,141 +38,44 @@ pub(crate) fn parse_json_value(input: &str) -> Result<JsonValue, String> {
     JsonParser::new(input).parse()
 }
 
-pub fn parse_data(input: &str) -> AppResult<DataSnapshot> {
+/// Parses and validates a calendar JSON document (schema version 2).
+pub fn parse_data(input: &str) -> AppResult<CalendarSnapshot> {
     if input.len() as u64 > MAX_DATA_BYTES {
         return Err(format!("JSON input exceeds the {} byte limit", MAX_DATA_BYTES).into());
     }
     let root = parse_json_value(input)?;
     let mut root = into_object(root, "root")?;
     let schema_version = integer(take(&mut root, "schema_version")?, "schema_version")?;
+    if schema_version != 2 {
+        return Err("schema_version must be 2".into());
+    }
     let generated_at = string(take(&mut root, "generated_at")?, "generated_at")?;
     let generated_epoch =
         timestamp_to_epoch(&generated_at).map_err(|message| format!("generated_at: {message}"))?;
-    if schema_version == 2 {
-        return read_calendar_data(root, generated_epoch);
+    read_calendar_data(root, generated_epoch)
+}
+
+/// Reads and validates a calendar JSON file.
+pub fn read_file(path: &Path) -> AppResult<CalendarSnapshot> {
+    let metadata =
+        fs::metadata(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    if metadata.len() > MAX_DATA_BYTES {
+        return Err(format!(
+            "{} exceeds the {} byte JSON input limit",
+            path.display(),
+            MAX_DATA_BYTES
+        )
+        .into());
     }
-    if schema_version != 1 {
-        return Err("schema_version must be 1 or 2".into());
-    }
-    reject_unknown(&root, &["items"], "root")?;
-    let raw_items = array(take(&mut root, "items")?, "items")?;
-    if raw_items.len() > MAX_ITEMS {
-        return Err(format!("items may contain at most {MAX_ITEMS} entries").into());
-    }
-
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64;
-    let mut seen_ids = std::collections::HashSet::new();
-    let mut items = Vec::with_capacity(raw_items.len());
-    for (index, raw_item) in raw_items.into_iter().enumerate() {
-        let context = format!("items[{index}]");
-        let mut object = into_object(raw_item, &context)?;
-        reject_unknown(
-            &object,
-            &[
-                "id",
-                "label",
-                "value",
-                "state",
-                "source",
-                "updated_at",
-                "stale_after_seconds",
-                "detail",
-            ],
-            &context,
-        )?;
-
-        let id = string(take(&mut object, "id")?, "id")?;
-        if id.is_empty()
-            || id.chars().count() > 64
-            || !id
-                .chars()
-                .all(|character| character.is_ascii_alphanumeric() || ".-_".contains(character))
-        {
-            return Err(format!(
-                "{context}.id must be 1-64 ASCII letters, digits, '.', '_' or '-'"
-            )
-            .into());
-        }
-        if !seen_ids.insert(id.clone()) {
-            return Err(format!("{context}.id '{id}' is duplicated").into());
-        }
-
-        let label = bounded_text(take(&mut object, "label")?, "label", 80)?;
-        if label.trim().is_empty() {
-            return Err(format!("{context}.label must not be empty").into());
-        }
-        let value = nullable_bounded_text(take(&mut object, "value")?, "value", 300)?;
-        let state_text = string(take(&mut object, "state")?, "state")?;
-        let state =
-            ItemState::parse(&state_text).map_err(|message| format!("{context}.{message}"))?;
-        let source = bounded_text(take(&mut object, "source")?, "source", 80)?;
-        if source.trim().is_empty() {
-            return Err(format!("{context}.source must not be empty").into());
-        }
-
-        let updated_at = nullable_bounded_text(take(&mut object, "updated_at")?, "updated_at", 64)?;
-        let updated_epoch = match updated_at.as_deref() {
-            Some(value) => Some(
-                timestamp_to_epoch(value)
-                    .map_err(|message| format!("{context}.updated_at: {message}"))?,
-            ),
-            None => None,
-        };
-        if value.is_none() && !matches!(state, ItemState::Unknown | ItemState::Error) {
-            return Err(
-                format!("{context}.value may be null only for unknown or error state").into(),
-            );
-        }
-        if updated_at.is_none() && !matches!(state, ItemState::Unknown) {
-            return Err(format!("{context}.updated_at may be null only for unknown state").into());
-        }
-
-        let stale_after = match object.remove("stale_after_seconds") {
-            Some(JsonValue::Number(value)) => {
-                let seconds: u32 = value
-                    .parse()
-                    .map_err(|_| format!("{context}.stale_after_seconds must be an integer"))?;
-                if seconds > 31_536_000 {
-                    return Err(format!(
-                        "{context}.stale_after_seconds must be between 0 and 31536000"
-                    )
-                    .into());
-                }
-                seconds
-            }
-            Some(_) => {
-                return Err(format!("{context}.stale_after_seconds must be an integer").into())
-            }
-            None => 300,
-        };
-        let detail = match object.remove("detail") {
-            Some(JsonValue::Null) | None => None,
-            Some(value) => Some(bounded_text(value, "detail", 500)?),
-        };
-        let stale = stale_after > 0
-            && updated_epoch
-                .is_some_and(|timestamp| now.saturating_sub(timestamp) > stale_after as i64);
-        items.push(DataItem {
-            label,
-            value,
-            state,
-            stale,
-            detail,
-        });
-    }
-    Ok(DataSnapshot {
-        items,
-        calendar: None,
-    })
+    let json = fs::read_to_string(path)
+        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    parse_data(&json).map_err(|error| format!("{}: {error}", path.display()).into())
 }
 
 fn read_calendar_data(
     mut root: BTreeMap<String, JsonValue>,
     generated_epoch: i64,
-) -> AppResult<DataSnapshot> {
+) -> AppResult<CalendarSnapshot> {
     reject_unknown(
         &root,
         &["stale_after_seconds", "days", "news", "weather_attribution"],
@@ -300,14 +160,11 @@ fn read_calendar_data(
     let stale = stale_after_seconds > 0
         && now.saturating_sub(generated_epoch) > i64::from(stale_after_seconds);
 
-    Ok(DataSnapshot {
-        items: Vec::new(),
-        calendar: Some(CalendarSnapshot {
-            days,
-            news,
-            weather_attribution,
-            stale,
-        }),
+    Ok(CalendarSnapshot {
+        days,
+        news,
+        weather_attribution,
+        stale,
     })
 }
 
@@ -368,17 +225,6 @@ fn bounded_text(value: JsonValue, field: &str, max_chars: usize) -> Result<Strin
         return Err(format!("{field} exceeds {max_chars} characters"));
     }
     Ok(value)
-}
-
-fn nullable_bounded_text(
-    value: JsonValue,
-    field: &str,
-    max_chars: usize,
-) -> Result<Option<String>, String> {
-    match value {
-        JsonValue::Null => Ok(None),
-        value => bounded_text(value, field, max_chars).map(Some),
-    }
 }
 
 fn integer(value: JsonValue, field: &str) -> Result<u64, String> {
@@ -735,17 +581,9 @@ mod tests {
     use super::{parse_data, MAX_DATA_BYTES};
 
     #[test]
-    fn parses_json_v1_fixture() {
-        let data = parse_data(include_str!("../examples/dashboard-data-v1.json")).unwrap();
-        assert!(!data.items.is_empty());
-        assert!(data.calendar.is_none());
-    }
-
-    #[test]
     fn parses_calendar_json_v2_fixture() {
         let data = parse_data(include_str!("../examples/calendar-dashboard-data-v2.json")).unwrap();
-        assert!(data.items.is_empty());
-        assert!(data.calendar.is_some());
+        assert!(!data.days.is_empty());
     }
 
     #[test]
@@ -755,7 +593,7 @@ mod tests {
             parse_data(r#"{"schema_version":3,"generated_at":"2026-12-15T00:00:00Z"}"#)
                 .unwrap_err()
                 .to_string()
-                .contains("schema_version must be 1 or 2")
+                .contains("schema_version must be 2")
         );
     }
 

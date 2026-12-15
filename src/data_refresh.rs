@@ -367,10 +367,7 @@ fn read_existing_days(path: &Path) -> AppResult<HashMap<CalendarDate, ExistingDa
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(HashMap::new()),
         Err(error) => return Err(format!("cannot read {}: {error}", path.display()).into()),
     };
-    let snapshot = parse_data(&input)?;
-    let calendar = snapshot
-        .calendar
-        .ok_or("existing output must use JSON schema v2 to preserve events")?;
+    let calendar = parse_data(&input)?;
     Ok(calendar
         .days
         .into_iter()
@@ -614,8 +611,7 @@ mod tests {
         )
         .unwrap();
         let output = fs::read_to_string(&path).unwrap();
-        let snapshot = parse_data(&output).unwrap();
-        let calendar = snapshot.calendar.unwrap();
+        let calendar = parse_data(&output).unwrap();
         let today_data = calendar.days.iter().find(|day| day.date == today).unwrap();
         assert_eq!(today_data.weather.as_deref(), Some("晴れ 9° / 2°"));
         assert_eq!(
@@ -678,10 +674,7 @@ mod tests {
         .unwrap();
         merge_and_write(&weather(&["2026-12-16"]), &news, &path, date(12, 16), "2026-12-16T00:00:00Z")
             .unwrap();
-        let calendar = parse_data(&fs::read_to_string(&path).unwrap())
-            .unwrap()
-            .calendar
-            .unwrap();
+        let calendar = parse_data(&fs::read_to_string(&path).unwrap()).unwrap();
         let weather_on = |target| {
             calendar
                 .days
