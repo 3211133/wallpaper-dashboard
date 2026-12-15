@@ -1,6 +1,7 @@
 use crate::calendar::{current_three_weeks, CalendarDate};
 use crate::clock::{now_local, now_utc_timestamp};
-use crate::data::{parse_data, parse_json_value, JsonValue, MAX_NEWS_ITEMS};
+use crate::data::json::{self, array, into_object, number, quote, string, take, JsonValue};
+use crate::data::{parse_data, MAX_NEWS_ITEMS};
 use crate::logging::Logger;
 use crate::data::rss::parse_nhk_rss;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -225,15 +226,15 @@ fn url_encode(value: &str) -> String {
 }
 
 pub fn parse_weather_response(input: &str) -> AppResult<HashMap<CalendarDate, String>> {
-    let mut root = into_object(parse_json_value(input)?, "weather response")?;
+    let mut root = into_object(json::parse(input)?, "weather response")?;
     let mut daily = into_object(take(&mut root, "daily")?, "daily")?;
-    let dates = into_array(take(&mut daily, "time")?, "daily.time")?;
-    let codes = into_array(take(&mut daily, "weather_code")?, "daily.weather_code")?;
-    let maximums = into_array(
+    let dates = array(take(&mut daily, "time")?, "daily.time")?;
+    let codes = array(take(&mut daily, "weather_code")?, "daily.weather_code")?;
+    let maximums = array(
         take(&mut daily, "temperature_2m_max")?,
         "daily.temperature_2m_max",
     )?;
-    let minimums = into_array(
+    let minimums = array(
         take(&mut daily, "temperature_2m_min")?,
         "daily.temperature_2m_min",
     )?;
@@ -247,7 +248,7 @@ pub fn parse_weather_response(input: &str) -> AppResult<HashMap<CalendarDate, St
 
     let mut forecasts = HashMap::with_capacity(dates.len());
     for index in 0..dates.len() {
-        let date_text = into_string(dates[index].clone(), "daily.time[]")?;
+        let date_text = string(dates[index].clone(), "daily.time[]")?;
         let date = CalendarDate::parse(&date_text)
             .map_err(|message| format!("Open-Meteo date: {message}"))?;
         // Open-Meteo sends null for days past the model horizon: no forecast.
@@ -257,13 +258,13 @@ pub fn parse_weather_response(input: &str) -> AppResult<HashMap<CalendarDate, St
         {
             continue;
         }
-        let code = into_number(codes[index].clone(), "daily.weather_code[]")?
+        let code = number(codes[index].clone(), "daily.weather_code[]")?
             .parse::<u16>()
             .map_err(|_| "Open-Meteo weather_code must be an integer")?;
-        let maximum = into_number(maximums[index].clone(), "daily.temperature_2m_max[]")?
+        let maximum = number(maximums[index].clone(), "daily.temperature_2m_max[]")?
             .parse::<f64>()
             .map_err(|_| "Open-Meteo maximum temperature must be numeric")?;
-        let minimum = into_number(minimums[index].clone(), "daily.temperature_2m_min[]")?
+        let minimum = number(minimums[index].clone(), "daily.temperature_2m_min[]")?
             .parse::<f64>()
             .map_err(|_| "Open-Meteo minimum temperature must be numeric")?;
         if !maximum.is_finite() || !minimum.is_finite() {
@@ -404,18 +405,18 @@ fn build_calendar_json(
             } else {
                 forecasts.get(&date)
             }
-            .map(|text| json_string(text))
+            .map(|text| quote(text))
             .unwrap_or_else(|| "null".to_owned());
             let events = previous
                 .map(|day| day.events.as_slice())
                 .unwrap_or(&[])
                 .iter()
-                .map(|event| json_string(event))
+                .map(|event| quote(event))
                 .collect::<Vec<_>>()
                 .join(",");
             format!(
                 "{{\"date\":{},\"weather\":{},\"events\":[{}]}}",
-                json_string(&date.iso_label()),
+                quote(&date.iso_label()),
                 weather,
                 events
             )
@@ -424,13 +425,13 @@ fn build_calendar_json(
         .join(",");
     let news = headlines
         .iter()
-        .map(|headline| json_string(headline))
+        .map(|headline| quote(headline))
         .collect::<Vec<_>>()
         .join(",");
     format!(
         "{{\"schema_version\":2,\"generated_at\":{},\"stale_after_seconds\":{STALE_AFTER_SECONDS},\"weather_attribution\":{},\"days\":[{}],\"news\":[{}]}}",
-        json_string(generated_at),
-        json_string(WEATHER_ATTRIBUTION),
+        quote(generated_at),
+        quote(WEATHER_ATTRIBUTION),
         days,
         news
     )
@@ -470,60 +471,6 @@ fn write_atomic(path: &Path, contents: &[u8]) -> AppResult<()> {
         return Err(format!("cannot replace {}: {error}", path.display()).into());
     }
     Ok(())
-}
-
-fn into_object(value: JsonValue, field: &str) -> AppResult<BTreeMap<String, JsonValue>> {
-    match value {
-        JsonValue::Object(object) => Ok(object),
-        _ => Err(format!("{field} must be an object").into()),
-    }
-}
-
-fn into_array(value: JsonValue, field: &str) -> AppResult<Vec<JsonValue>> {
-    match value {
-        JsonValue::Array(values) => Ok(values),
-        _ => Err(format!("{field} must be an array").into()),
-    }
-}
-
-fn into_string(value: JsonValue, field: &str) -> AppResult<String> {
-    match value {
-        JsonValue::String(value) => Ok(value),
-        _ => Err(format!("{field} must be a string").into()),
-    }
-}
-
-fn into_number(value: JsonValue, field: &str) -> AppResult<String> {
-    match value {
-        JsonValue::Number(value) => Ok(value),
-        _ => Err(format!("{field} must be a number").into()),
-    }
-}
-
-fn take(object: &mut BTreeMap<String, JsonValue>, key: &str) -> AppResult<JsonValue> {
-    object
-        .remove(key)
-        .ok_or_else(|| format!("missing required field '{key}'").into())
-}
-
-fn json_string(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len() + 2);
-    escaped.push('"');
-    for character in value.chars() {
-        match character {
-            '"' => escaped.push_str("\\\""),
-            '\\' => escaped.push_str("\\\\"),
-            '\n' => escaped.push_str("\\n"),
-            '\r' => escaped.push_str("\\r"),
-            '\t' => escaped.push_str("\\t"),
-            character if character <= '\u{001f}' => {
-                escaped.push_str(&format!("\\u{:04x}", character as u32))
-            }
-            character => escaped.push(character),
-        }
-    }
-    escaped.push('"');
-    escaped
 }
 
 #[cfg(test)]

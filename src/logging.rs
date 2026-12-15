@@ -1,3 +1,4 @@
+use crate::data::json::quote;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -57,13 +58,13 @@ impl Logger {
         let message = truncate(message, MAX_MESSAGE_CHARS);
         let record = format!(
             "{{\"timestamp\":{},\"level\":{},\"event\":{},\"run_id\":{},\"pid\":{},\"command\":{},\"message\":{}}}\n",
-            json_string(&timestamp_utc()),
-            json_string(level),
-            json_string(event),
-            json_string(&self.run_id),
+            quote(&timestamp_utc()),
+            quote(level),
+            quote(event),
+            quote(&self.run_id),
             self.pid,
-            json_string(&self.command),
-            json_string(&message),
+            quote(&self.command),
+            quote(&message),
         );
         let record_bytes = record.as_bytes();
         let current_size = fs::metadata(&self.path)
@@ -123,26 +124,6 @@ fn truncate(value: &str, max_chars: usize) -> String {
     } else {
         clipped
     }
-}
-
-fn json_string(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len() + 2);
-    escaped.push('"');
-    for character in value.chars() {
-        match character {
-            '"' => escaped.push_str("\\\""),
-            '\\' => escaped.push_str("\\\\"),
-            '\n' => escaped.push_str("\\n"),
-            '\r' => escaped.push_str("\\r"),
-            '\t' => escaped.push_str("\\t"),
-            character if character <= '\u{001f}' => {
-                escaped.push_str(&format!("\\u{:04x}", character as u32))
-            }
-            character => escaped.push(character),
-        }
-    }
-    escaped.push('"');
-    escaped
 }
 
 fn timestamp_utc() -> String {
