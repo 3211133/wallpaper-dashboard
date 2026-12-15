@@ -17,14 +17,20 @@
     muted="#9BAABE"
     padding="3.00%"
     gap="1.50%">
-  <row weight="1" gap="1.00%">
+  <!--
+    Heights in pixels at 1920x1080, so that every day cell is square:
+    this week's cells are 259 px wide, the later weeks' 128 px. What is
+    left goes to the space between the calendar and the news.
+  -->
+  <row weight="161" gap="1.00%">
     <battery weight="3" font-size="2.00%" />
     <clock weight="1" date-size="2.40%" time-size="8.50%" />
   </row>
-  <week weight="2" offset="0" date-size="2.00%" detail-size="1.60%" />
-  <row weight="1" gap="1.00%">
+  <week weight="259" offset="0" date-size="2.00%" detail-size="1.60%" />
+  <row weight="128" gap="1.00%">
     <week offset="1" date-size="1.60%" detail-size="1.20%" />
     <week offset="2" date-size="1.60%" detail-size="1.20%" />
   </row>
-  <news weight="2" title="ニュース" font-size="1.60%" max-items="20" columns="2" />
+  <spacer weight="112" />
+  <news weight="292" title="ニュース" font-size="1.60%" max-items="20" columns="2" />
 </wallpaper>
