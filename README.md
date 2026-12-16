@@ -99,3 +99,7 @@ cargo run --release --offline -- render -debug
 ## 現在の範囲
 
 カレンダー画面は [XMLレイアウト](layouts/calendar-dashboard.xml) を `compile-layout` で確定してから描画します。ローカルJSON v2を使い、同梱のDotGothic16（無ければYu Gothic UI）で日本語を描きます。天気とNHKニュースRSSの取得を実装し、Task Schedulerへ1時間ごとのデータ更新と1分ごとの壁紙反映を登録済みです。外部カレンダー連携、任意フォント選択、個別モニター指定、静的背景画像キャッシュは未実装です。
+
+## ライセンス
+
+MIT License（[LICENSE](LICENSE)）。同梱フォント `fonts/DotGothic16-Regular.ttf` は SIL Open Font License 1.1（[fonts/OFL.txt](fonts/OFL.txt)）。
