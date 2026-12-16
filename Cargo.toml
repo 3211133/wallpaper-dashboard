@@ -8,5 +8,10 @@ description = "A small Windows desktop wallpaper dashboard renderer"
 name = "wallpaper-dashboard"
 path = "src/main.rs"
 
+# Started by Task Scheduler; runs the dashboard without any window.
+[[bin]]
+name = "hidden-launcher"
+path = "src/bin/hidden-launcher.rs"
+
 [dependencies]
 png = "0.18.1"

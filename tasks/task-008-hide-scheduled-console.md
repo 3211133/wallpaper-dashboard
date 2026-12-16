@@ -32,3 +32,12 @@ WSHはWindows標準のスクリプトホストで、この端末の `System32\ws
 - 00:07:42〜00:22:43 JSTの自然周期起動で、壁紙生成・読み戻し・`command.completed exit_code=0` を複数回確認した。Task SchedulerはEnabled、直近Last Result `0`。
 - 75秒間のProcess API観察ではwscript/アプリのウィンドウと可視コンソールホストを検出しなかった。User32のフォアグラウンドHWNDも00:09:43の自然起動時に変化しなかった。
 - GUI自動化は使わず、User32/Process APIの読み取りと既存ログで確認した。コマンド・実測値は [implementation-command-log.md](../docs/archive/implementation-command-log.md) のC-202〜C-218に記録した。
+
+## 追記（2026-12-16）：VBScriptをやめた
+
+MicrosoftがVBScriptの廃止を予告しており、将来は標準で無効、最後は削除される見込みのため、`wscript.exe` とVBScriptの組み合わせをやめた。
+
+- 同じCargoプロジェクトに2つ目の実行ファイル `hidden-launcher.exe`（`src/bin/hidden-launcher.rs`）を追加した。`#![windows_subsystem = "windows"]` で自分はウィンドウを持たず、隣の `wallpaper-dashboard.exe` を `CREATE_NO_WINDOW` 付きで起動し、終了を待って終了コードをそのまま返す。引数はそのまま渡す。
+- 本体は表示されないコンソールを持つので、本体が起動する `curl.exe` や `schtasks.exe` も画面を出さない。
+- 両タスクのActionを `hidden-launcher.exe update ...` / `hidden-launcher.exe refresh-data ...` に登録し直し、`tools/*.vbs` を削除した。
+- 確認：70秒の観察中に毎分の更新とデータ更新（curlを含む）が動き、可視ウィンドウは0、フォアグラウンドのウィンドウは変化なし。両タスクのLast Resultは0。存在しないコマンドを渡すとランチャーは終了コード1を返した。

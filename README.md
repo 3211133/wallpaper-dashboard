@@ -93,6 +93,7 @@ cargo run --release --offline -- render -debug
 - `src/data/` — JSON v2の検証（`mod.rs`）、JSON parser（`json.rs`）、天気・ニュース取得（`refresh.rs`）、RSS解析（`rss.rs`）。
 - `src/render/` — 描画の入口（`mod.rs`）と部品ごとの描画：`clock.rs`、`week.rs`、`news.rs`、`battery.rs`、`weather_icon.rs`。`sky.rs`（今日の空）、`system.rs`（PCの状態）。画素バッファは `canvas.rs`、PNG/BMP出力は `output.rs`。
 - `src/platform/` — Windows API：壁紙、タスクスケジューラ、Bluetooth電池残量、CPU・メモリ・ディスク、GDI文字描画。
+- `src/bin/hidden-launcher.rs` — 定期タスクが起動する小さな実行ファイル。本体を画面なしで起動し、終了コードを返す（VBScriptの代わり）。
 - `fonts/` — 日本語の文字に使うDotGothic16（OFL）。アプリ内だけで読み込む。数字は時計と同じ5×7ドットを自前で描く。
 
 ## 現在の範囲

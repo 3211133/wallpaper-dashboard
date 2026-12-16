@@ -61,7 +61,7 @@ NHK RSS ─────┘                              │
 
 ## 実装結果
 
-- `refresh-data`、`install-data-schedule`、`data-schedule-status`、`remove-data-schedule` をRust CLIへ追加した。日次タスクは壁紙更新タスクと分離し、Windows Script Hostから画面なしで起動する。
+- `refresh-data`、`install-data-schedule`、`data-schedule-status`、`remove-data-schedule` をRust CLIへ追加した。日次タスクは壁紙更新タスクと分離し、画面なしで起動する（2026-12-16にWindows Script Hostから `hidden-launcher.exe` に切り替え）。
 - `curl.exe` の設定入力をstdinで渡す。キーを必要としないNHK RSSを取得し、ネットワークエラーには終了コードだけを記録する。
 - JSON v2生成時に同じ日の予定を保持し、天気/ニュースの両応答が検証できてからatomic replaceする。失敗時は旧ファイルを残す。
 - Open-Meteo帰属をJSON v2の任意 `weather_attribution` に保持し、ニュース領域下端に表示する。

@@ -1,13 +1,13 @@
 //! Registers the hidden Task Scheduler tasks for the current user.
 //!
-//! Each task runs a Windows Script Host wrapper from `tools/` that starts the
-//! release executable without a console window and returns its exit code.
+//! Each task runs `hidden-launcher.exe` (built next to the dashboard), which
+//! starts the dashboard without a console window and returns its exit code.
 
 use crate::calendar::CalendarDate;
 use crate::clock::now_local;
 use std::error::Error;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
@@ -15,20 +15,20 @@ type AppResult<T> = Result<T, Box<dyn Error>>;
 const WALLPAPER_TASK: TaskKind = TaskKind {
     name: "Wallpaper Dashboard Auto Update",
     label: "automatic wallpaper update task",
-    wrapper: "run-hidden-update.vbs",
+    subcommand: "update",
     description: "Refresh Wallpaper Dashboard for the signed-in user.",
 };
 const DATA_TASK: TaskKind = TaskKind {
     name: "Wallpaper Dashboard Daily Data Refresh",
     label: "data refresh task",
-    wrapper: "run-hidden-data-refresh.vbs",
+    subcommand: "refresh-data",
     description: "Refresh weather and Japanese news for Wallpaper Dashboard.",
 };
 
 struct TaskKind {
     name: &'static str,
     label: &'static str,
-    wrapper: &'static str,
+    subcommand: &'static str,
     description: &'static str,
 }
 
@@ -50,8 +50,8 @@ pub fn install(
     if !(1..=1440).contains(&interval_minutes) {
         return Err("--interval-minutes must be between 1 and 1440".into());
     }
-    let mut paths = vec![config, output];
-    paths.extend(data);
+    let mut paths = vec![("--config", config), ("--output", output)];
+    paths.extend(data.map(|path| ("--data", path)));
     let now = now_local();
     let minute_of_day = u32::from(now.hour) * 60 + u32::from(now.minute) + interval_minutes;
     let date = today().add_days((minute_of_day / 1440) as i32);
@@ -85,7 +85,7 @@ pub fn install_data_refresh(
     let date = today().add_days(i32::from(already_passed));
     register(
         &DATA_TASK,
-        &[config, output],
+        &[("--config", config), ("--output", output)],
         Trigger {
             start: start_boundary(date, u32::from(hour), u32::from(minute)),
             repeat_every: (interval_hours < 24).then(|| format!("PT{interval_hours}H")),
@@ -135,46 +135,30 @@ fn query(task: &TaskKind) -> AppResult<String> {
 }
 
 /// Writes the task XML and registers it, replacing an existing task.
-/// `paths` are passed to the wrapper after the executable and working folder.
-fn register(task: &TaskKind, paths: &[&Path], trigger: Trigger) -> AppResult<()> {
+/// The task runs `hidden-launcher.exe <subcommand> <flag> "<absolute path>"...`.
+fn register(task: &TaskKind, paths: &[(&str, &Path)], trigger: Trigger) -> AppResult<()> {
     let working_directory = std::env::current_dir()?;
-    let wrapper = working_directory.join("tools").join(task.wrapper);
-    if !wrapper.is_file() {
+    let launcher = std::env::current_exe()?.with_file_name("hidden-launcher.exe");
+    if !launcher.is_file() {
         return Err(format!(
-            "{} wrapper was not found: {}",
+            "hidden launcher for the {} was not found: {} (build it with cargo build --release)",
             task.label,
-            wrapper.display()
-        )
-        .into());
-    }
-    let windows_directory = std::env::var_os("WINDIR").ok_or("WINDIR is not available")?;
-    let script_host = PathBuf::from(windows_directory)
-        .join("System32")
-        .join("wscript.exe");
-    if !script_host.is_file() {
-        return Err(format!(
-            "Windows Script Host was not found: {}",
-            script_host.display()
+            launcher.display()
         )
         .into());
     }
 
-    let mut arguments = vec![
-        quoted(&wrapper),
-        quoted(&std::env::current_exe()?),
-        quoted(&working_directory),
-    ];
-    arguments.extend(
-        paths
-            .iter()
-            .map(|path| quoted(&working_directory.join(path))),
-    );
+    let mut arguments = vec![task.subcommand.to_owned()];
+    for (flag, path) in paths {
+        arguments.push((*flag).to_owned());
+        arguments.push(quoted(&working_directory.join(path)));
+    }
     let xml = task_xml(
         task,
         &trigger,
         &current_user_id()?,
-        &script_host,
-        &format!("//B //NoLogo {}", arguments.join(" ")),
+        &launcher,
+        &arguments.join(" "),
         &working_directory,
     );
 
@@ -355,8 +339,8 @@ mod tests {
                 time_limit: "PT10M",
             },
             "PC\\user",
-            Path::new("C:\\Windows\\System32\\wscript.exe"),
-            "//B \"a&b\"",
+            Path::new("C:\\work\\hidden-launcher.exe"),
+            "refresh-data --config \"a&b\"",
             Path::new("C:\\work"),
         )
     }
@@ -368,7 +352,7 @@ mod tests {
         assert!(hourly.contains("<Interval>PT1H</Interval>"));
         assert!(hourly.contains("<StartBoundary>2026-12-16T02:00:00</StartBoundary>"));
         assert!(hourly.contains("<RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>"));
-        assert!(hourly.contains("//B &quot;a&amp;b&quot;"));
+        assert!(hourly.contains("refresh-data --config &quot;a&amp;b&quot;"));
     }
 
     #[test]

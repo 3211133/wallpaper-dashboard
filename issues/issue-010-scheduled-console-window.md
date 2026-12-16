@@ -31,3 +31,12 @@ Task Schedulerから定期起動したとき、黒いコンソール画面が一
 ## 注意事項
 
 Task Schedulerのタスク自体をHiddenにするのではなく、スクリプトホストから子コンソールを非表示指定して起動する。実行ログとWindows APIの読み取りで自然周期の挙動を確認する。
+
+## 追記（2026-12-16）：VBScriptをやめた
+
+MicrosoftがVBScriptの廃止を予告しており、将来は標準で無効、最後は削除される見込みのため、`wscript.exe` とVBScriptの組み合わせをやめた。
+
+- 同じCargoプロジェクトに2つ目の実行ファイル `hidden-launcher.exe`（`src/bin/hidden-launcher.rs`）を追加した。`#![windows_subsystem = "windows"]` で自分はウィンドウを持たず、隣の `wallpaper-dashboard.exe` を `CREATE_NO_WINDOW` 付きで起動し、終了を待って終了コードをそのまま返す。引数はそのまま渡す。
+- 本体は表示されないコンソールを持つので、本体が起動する `curl.exe` や `schtasks.exe` も画面を出さない。
+- 両タスクのActionを `hidden-launcher.exe update ...` / `hidden-launcher.exe refresh-data ...` に登録し直し、`tools/*.vbs` を削除した。
+- 確認：70秒の観察中に毎分の更新とデータ更新（curlを含む）が動き、可視ウィンドウは0、フォアグラウンドのウィンドウは変化なし。両タスクのLast Resultは0。存在しないコマンドを渡すとランチャーは終了コード1を返した。
