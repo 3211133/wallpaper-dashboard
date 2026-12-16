@@ -11,11 +11,13 @@
 -->
 <wallpaper
     version="2"
-    background="#111827"
-    panel="#1D2839"
-    accent="#55C2A3"
-    text="#F0F5FA"
-    muted="#9BAABE"
+    background="#070A07"
+    panel="#1E4A2A"
+    accent="#3DFF7A"
+    text="#B6F5C4"
+    muted="#5C9468"
+    saturday="#6FC7E0"
+    holiday="#FF6B57"
     padding="3.00%"
     gap="1.50%">
   <!--

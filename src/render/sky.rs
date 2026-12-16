@@ -1,6 +1,6 @@
 //! "Today's sky" panel: rain chance, sunrise, sunset and the moon.
 
-use super::canvas::{corner_radius, mix, percentage_pixels, Canvas};
+use super::canvas::{frame_width, mix, percentage_pixels, Canvas};
 use crate::calendar::CalendarDate;
 use crate::clock::LocalDateTime;
 use crate::data::{CalendarSnapshot, DaySky};
@@ -23,13 +23,14 @@ pub(super) fn draw_sky(
     clock: LocalDateTime,
     canvas_height: i32,
 ) -> AppResult<()> {
-    canvas.round_rect(
+    canvas.frame(
         region.x,
         region.y,
         region.width,
         region.height,
-        corner_radius(canvas_height),
+        frame_width(canvas_height),
         layout.panel,
+        layout.background,
     );
     let font = percentage_pixels(sky_layout.font_size, canvas_height);
     let x = region.x + padding;
@@ -62,7 +63,7 @@ pub(super) fn draw_sky(
     let rows = 4;
     let row_height = ((bottom - top) / rows).max(1);
     let scale = (row_height * 2 / 5 / 7).max(1);
-    let divider = mix(layout.panel, layout.muted, 1, 4);
+    let divider = layout.panel;
     let time = |value: Option<(u8, u8)>| match value {
         Some((hour, minute)) => format!("{hour:02}:{minute:02}"),
         None => "--:--".to_owned(),
@@ -108,7 +109,7 @@ pub(super) fn draw_sky(
                 middle as f32,
                 radius as f32,
                 age,
-                mix(layout.panel, layout.muted, 1, 3),
+                mix(layout.background, layout.muted, 1, 3),
             );
         }
     }

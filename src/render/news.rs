@@ -1,4 +1,4 @@
-use super::canvas::{corner_radius, mix, percentage_pixels, Canvas};
+use super::canvas::{frame_width, percentage_pixels, Canvas};
 use crate::data::CalendarSnapshot;
 use crate::layout::{Layout, NewsLayout, PixelRegion};
 use std::error::Error;
@@ -14,13 +14,14 @@ pub(super) fn draw_news(
     calendar: Option<&CalendarSnapshot>,
     canvas_height: i32,
 ) -> AppResult<()> {
-    canvas.round_rect(
+    canvas.frame(
         news_region.x,
         news_region.y,
         news_region.width,
         news_region.height,
-        corner_radius(canvas_height),
+        frame_width(canvas_height),
         layout.panel,
+        layout.background,
     );
     let news_font = percentage_pixels(news.font_size, canvas_height);
     let weather_attribution = calendar.and_then(|snapshot| snapshot.weather_attribution.as_deref());
@@ -77,7 +78,7 @@ pub(super) fn draw_news(
         // Fill the columns evenly (e.g. 9 + 9) instead of the first one full.
         let rows = shown.div_ceil(columns as usize).max(1);
         // Hairline between columns, halfway through the gap.
-        let divider_color = mix(layout.panel, layout.muted, 1, 4);
+        let divider_color = layout.panel;
         for column in 1..columns {
             canvas.rect(
                 news_x + column * (column_width + column_gap) - column_gap / 2,

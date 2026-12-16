@@ -1,5 +1,5 @@
 <!-- Compiled by wallpaper-dashboard compile-layout. Edit the source XML instead. -->
-<wallpaper version="2" background="#111827" panel="#1D2839" accent="#55C2A3" text="#F0F5FA" muted="#9BAABE" saturday="#78AAF5" holiday="#F07878" padding="3.00%" gap="1.50%">
+<wallpaper version="2" background="#070A07" panel="#1E4A2A" accent="#3DFF7A" text="#B6F5C4" muted="#5C9468" saturday="#6FC7E0" holiday="#FF6B57" padding="3.00%" gap="1.50%">
   <row weight="161" gap="1.00%" padding="0.00%">
     <system weight="2" font-size="2.00%" />
     <battery weight="1" font-size="2.00%" />

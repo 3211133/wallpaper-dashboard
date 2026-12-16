@@ -1,6 +1,6 @@
 //! One calendar week: seven day cells with date, holiday, weather and events.
 
-use super::canvas::{corner_radius, draw_calendar_line, percentage_pixels, Canvas};
+use super::canvas::{draw_calendar_line, frame_width, mix, percentage_pixels, Canvas};
 use super::weather_icon;
 use crate::calendar::CalendarDate;
 use crate::data::CalendarSnapshot;
@@ -35,29 +35,20 @@ pub(super) fn draw_week(
         let day =
             calendar.and_then(|snapshot| snapshot.days.iter().find(|entry| entry.date == date));
         let is_today = date == today;
-        let cell_color = if is_today {
-            [39, 62, 69]
+        // Square outlines on the background; today gets the accent outline
+        // and a faint accent fill, later weeks a dimmer outline.
+        let border = frame_width(canvas_height);
+        let (line, fill) = if is_today {
+            (layout.accent, mix(layout.background, layout.accent, 1, 8))
         } else if is_current_week {
-            layout.panel
+            (layout.panel, layout.background)
         } else {
-            [25, 35, 50]
+            (
+                mix(layout.background, layout.panel, 2, 3),
+                layout.background,
+            )
         };
-        let radius = corner_radius(canvas_height).min(column_width / 24).max(3);
-        if is_today {
-            // Today: a thin accent outline around the cell.
-            let border = (canvas_height / 540).max(2);
-            canvas.round_rect(x, cell_y, column_width, cell_height, radius, layout.accent);
-            canvas.round_rect(
-                x + border,
-                cell_y + border,
-                column_width - border * 2,
-                cell_height - border * 2,
-                radius - border,
-                cell_color,
-            );
-        } else {
-            canvas.round_rect(x, cell_y, column_width, cell_height, radius, cell_color);
-        }
+        canvas.frame(x, cell_y, column_width, cell_height, border, line, fill);
 
         let text_x = x + padding;
         let text_width = (column_width - padding * 2).max(1);
@@ -75,7 +66,7 @@ pub(super) fn draw_week(
         let fade = |color: [u8; 3]| -> [u8; 3] {
             if date < today {
                 std::array::from_fn(|channel| {
-                    ((u16::from(color[channel]) * 11 + u16::from(cell_color[channel]) * 9) / 20)
+                    ((u16::from(color[channel]) * 11 + u16::from(fill[channel]) * 9) / 20)
                         as u8
                 })
             } else {
