@@ -1,5 +1,7 @@
-# The same Rust here and in CI, so a new compiler or lint never breaks a
-# pull request by surprise. Raise it on purpose.
+# Always the latest stable Rust, here and in CI, so compiler and standard
+# library fixes (security ones included) arrive without a manual bump.
+# Locally, `rustup update` moves to it. The weekly CI run catches a new
+# release whose lints or behavior break the build before a pull request does.
 [toolchain]
-channel = "1.97.1"
+channel = "stable"
 components = ["clippy", "rustfmt"]

@@ -1,11 +1,16 @@
 # Lints and tests every pull request and every change on main. The main
 # ruleset requires the "test" check to pass before a pull request can merge.
+# The weekly run tries main with the newest stable Rust (rust-toolchain.toml
+# follows stable), so a release that breaks the build shows up on its own.
 name: ci
 
 on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "0 21 * * 0" # Monday 06:00 in Japan
+  workflow_dispatch:
 
 permissions:
   contents: read
