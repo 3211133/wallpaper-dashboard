@@ -234,18 +234,27 @@ fn draw_weather_corner(
         icon_size,
         icon,
     );
-    let temperatures = weather
+    // "12° / 7°" -> "12°/7°" in the bitmap digits the dates use, about as
+    // tall as the detail text, a size smaller if it would not fit.
+    let temperatures: String = weather
         .split_once(char::is_whitespace)
-        .map(|(_, rest)| rest.trim())
-        .unwrap_or("");
-    canvas.system_text_right(
-        x,
-        text_y,
-        (icon_x - icon_size / 4 - x).max(1),
-        font_height,
-        color,
-        temperatures,
-    )
+        .map(|(_, rest)| rest)
+        .unwrap_or("")
+        .chars()
+        .filter(|character| !character.is_whitespace())
+        .collect();
+    let right = icon_x - icon_size / 4;
+    // May reach a little into the cell padding, so "-2°/-5°" keeps its size
+    // in the small cells.
+    let room = right - (x - 4);
+    let mut scale = ((font_height + 3) / 7).max(1);
+    while scale > 1 && Canvas::text_width(&temperatures, scale) > room {
+        scale -= 1;
+    }
+    let width = Canvas::text_width(&temperatures, scale);
+    let digits_top = top + (icon_size - 7 * scale) / 2;
+    canvas.text(right - width, digits_top, &temperatures, scale, color);
+    Ok(())
 }
 
 #[cfg(test)]

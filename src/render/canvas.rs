@@ -83,6 +83,12 @@ impl Canvas {
         }
     }
 
+    /// Width of `value` drawn by `text`, without the gap after the last
+    /// character.
+    pub(super) fn text_width(value: &str, scale: i32) -> i32 {
+        (value.chars().count() as i32 * 6 - 1).max(0) * scale
+    }
+
     pub(super) fn system_text(
         &mut self,
         x: i32,
@@ -215,6 +221,7 @@ fn glyph(character: char) -> [u8; 7] {
         'm' => [0, 0, 26, 21, 21, 17, 17],
         'G' => [14, 17, 16, 23, 17, 17, 15],
         'T' => [31, 4, 4, 4, 4, 4, 4],
+        '°' => [12, 18, 18, 12, 0, 0, 0],
         ' ' => [0; 7],
         _ => [14, 17, 1, 2, 4, 0, 4],
     }
