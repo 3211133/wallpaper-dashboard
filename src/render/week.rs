@@ -136,6 +136,7 @@ pub(super) fn draw_week(
             text_bottom
         };
 
+        let room = lines_that_fit(text_y, text_bottom, info_font);
         let mut line = |canvas: &mut Canvas, font: i32, color: [u8; 3], text: &str| {
             draw_calendar_line(
                 canvas,
@@ -148,13 +149,13 @@ pub(super) fn draw_week(
                 text,
             )
         };
-        let max_events = usize::from(week.max_events);
         match day {
             Some(entry) if !entry.events.is_empty() => {
-                for event in entry.events.iter().take(max_events) {
+                let (shown, hidden_count) =
+                    split_events(entry.events.len(), usize::from(week.max_events), room);
+                for event in entry.events.iter().take(shown) {
                     line(canvas, info_font, layout.text, event)?;
                 }
-                let hidden_count = entry.events.len().saturating_sub(max_events);
                 if hidden_count > 0 {
                     line(
                         canvas,
@@ -169,6 +170,28 @@ pub(super) fn draw_week(
         }
     }
     Ok(())
+}
+
+/// Lines of `font_height` that `draw_calendar_line` can still fit.
+fn lines_that_fit(mut top: i32, bottom: i32, font_height: i32) -> usize {
+    let mut count = 0;
+    while top + font_height + 8 <= bottom {
+        count += 1;
+        top += font_height + 4;
+    }
+    count
+}
+
+/// How many events to show and how many the "ほか○件" line counts, given
+/// the layout's limit and the lines the cell has room for. The last line
+/// is kept for "ほか○件" whenever not every event fits.
+fn split_events(total: usize, max_events: usize, room: usize) -> (usize, usize) {
+    if total <= max_events.min(room) {
+        (total, 0)
+    } else {
+        let shown = max_events.min(room.saturating_sub(1));
+        (shown, total - shown)
+    }
 }
 
 fn weather_icon_size(font_height: i32) -> i32 {
@@ -223,4 +246,28 @@ fn draw_weather_corner(
         color,
         temperatures,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{lines_that_fit, split_events};
+
+    #[test]
+    fn events_fill_the_room_and_keep_a_line_for_the_rest() {
+        // Everything fits.
+        assert_eq!(split_events(3, 5, 7), (3, 0));
+        // The layout limit is reached first.
+        assert_eq!(split_events(5, 2, 7), (2, 3));
+        // The cell runs out first: the last line says "ほか○件".
+        assert_eq!(split_events(3, 5, 2), (1, 2));
+        assert_eq!(split_events(2, 5, 2), (2, 0));
+        assert_eq!(split_events(2, 5, 0), (0, 2));
+    }
+
+    #[test]
+    fn line_count_matches_the_drawing_rule() {
+        // Lines start at 43, 58, 73; the next would end past 92 - 8.
+        assert_eq!(lines_that_fit(43, 92, 11), 3);
+        assert_eq!(lines_that_fit(43, 50, 11), 0);
+    }
 }
