@@ -17,6 +17,15 @@ pub struct Layout {
     pub saturday: [u8; 3],
     /// Date color for Sundays and national holidays.
     pub holiday: [u8; 3],
+    /// Caution color: a busy PC, a half-empty battery, old data.
+    pub warning: [u8; 3],
+    /// Alarm color: a very busy PC, a nearly empty battery.
+    pub critical: [u8; 3],
+    /// Typeface for text. The bundled DotGothic16 or an installed font.
+    pub font: String,
+    /// Space between a component's edge and its contents. `None` keeps the
+    /// built-in 1% of the height, between 4 and 10 pixels.
+    pub inner_padding: Option<u32>,
     /// The `<wallpaper>` element itself, always a column.
     pub root: Stack,
 }
@@ -58,17 +67,27 @@ pub enum NodeKind {
 pub struct SkyLayout {
     pub title: String,
     pub font_size: u32,
+    /// Rain chance (percent) from which it is shown in the Saturday blue.
+    pub rain_highlight_at: u8,
 }
 
 /// This PC: CPU, memory, system drive and uptime.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SystemLayout {
     pub font_size: u32,
+    /// Load (percent) from which a gauge turns to the warning color.
+    pub warning_at: u8,
+    /// Load (percent) from which a gauge turns to the critical color.
+    pub critical_at: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BatteryLayout {
     pub font_size: u32,
+    /// Level (percent) at or below which the battery shows the warning color.
+    pub warning_at: u8,
+    /// Level (percent) at or below which the battery shows the critical color.
+    pub critical_at: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,6 +121,10 @@ pub struct WeekLayout {
     pub date_size: u32,
     pub detail_size: u32,
     pub max_events: u8,
+    /// Temperatures and icon in the bottom-right corner of each day.
+    pub show_weather: bool,
+    /// Text size the weather corner is scaled from.
+    pub weather_size: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -329,6 +352,8 @@ mod tests {
                 date_size: 150,
                 detail_size: 100,
                 max_events: 1,
+                show_weather: offset < 2,
+                weather_size: 100,
             }),
         }
     }
@@ -342,6 +367,10 @@ mod tests {
             muted: [0; 3],
             saturday: [0; 3],
             holiday: [0; 3],
+            warning: [0; 3],
+            critical: [0; 3],
+            font: "DotGothic16".to_owned(),
+            inner_padding: None,
             root,
         }
     }

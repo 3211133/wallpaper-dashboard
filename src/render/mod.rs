@@ -34,9 +34,15 @@ pub fn render_bmp(
     path: &Path,
 ) -> AppResult<()> {
     let mut canvas = Canvas::new(config.width, config.height, layout.background);
+    // Text styles take a 'static face; one render per process, so the
+    // small leak is fine.
+    canvas.text_face = Box::leak(layout.font.clone().into_boxed_str());
     let height = config.height as i32;
     let placed = layout.resolve(config.width, config.height)?;
-    let padding = (height / 100).clamp(4, 10);
+    let padding = match layout.inner_padding {
+        Some(padding) => percentage_pixels(padding, height),
+        None => (height / 100).clamp(4, 10),
+    };
     let today = CalendarDate {
         year: clock.year,
         month: clock.month as u8,
@@ -52,6 +58,7 @@ pub fn render_bmp(
                 region,
                 padding,
                 layout,
+                battery,
                 percentage_pixels(battery.font_size, height),
                 bluetooth_batteries,
             )?,
@@ -93,6 +100,7 @@ pub fn render_bmp(
                 region,
                 padding,
                 layout,
+                system_layout,
                 percentage_pixels(system_layout.font_size, height),
                 system_stats,
             )?,

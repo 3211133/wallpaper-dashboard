@@ -60,17 +60,17 @@ cargo run --release --offline -- render --layout layouts/calendar-dashboard.xml 
 
 | 要素 | 属性 | 内容 |
 |---|---|---|
-| `wallpaper` | `version="2"`、`background` `panel` `accent` `text` `muted`（必須の色。`panel` はマスと枠の線、区切り線、ゲージの空き部分の色で、中は `background` で塗る）、`saturday`（既定 `#78AAF5`）、`holiday`（日曜・祝日、既定 `#F07878`）、`padding`、`gap` | ルート。縦並び |
+| `wallpaper` | `version="2"`、`background` `panel` `accent` `text` `muted`（必須の色。`panel` はマスと枠の線、区切り線、ゲージの空き部分の色で、中は `background` で塗る）、`saturday`（既定 `#78AAF5`）、`holiday`（日曜・祝日、既定 `#F07878`）、`warning`（注意の色：負荷の高いPC、減った電池、古いデータ。既定 `#F0B146`）、`critical`（警告の色：負荷の非常に高いPC、ほぼ空の電池。既定 `#E85B5B`）、`font`（文字の書体。既定 `DotGothic16`＝同梱フォント。インストール済みの書体名も書ける）、`inner-padding`（各部品の枠と中身の間。省略時は画面の高さの1%を4〜10pxに収めた値）、`padding`、`gap` | ルート。縦並び |
 | `row` / `column` | `weight`、`gap`、`padding` | 子要素を横／縦に並べる。子は1つ以上必要 |
 | `spacer` | `weight` | 何も描かない空き |
-| `system` | `weight`、`font-size` | このPCのCPU使用率、メモリ使用率、内蔵ドライブ（C:、D:…）ごとの空き容量、起動からの時間を、ドット数字の値・ゲージ・小さな見出しの3段で左端から並べる。値は5分おきに測り直し（CPUは0.25秒かけて測る）、その間は `data/sensors-cache.txt` に残した前回の値を使う。起動からの時間だけは毎分進める。使用率は75%以上で黄、90%以上で赤 |
-| `battery` | `weight`、`font-size` | 接続中Bluetooth機器を種類の絵（キーボード、マウス、ヘッドホン、ゲームパッド、その他）と残量で示し、領域の右端から左へ並べる。時計の左に置く想定。機器がなければ何も描かない。種類の決め方は [bluetooth-battery.md](bluetooth-battery.md) |
+| `system` | `weight`、`font-size`、`warning-at`（既定75）、`critical-at`（既定90） | このPCのCPU使用率、メモリ使用率、内蔵ドライブ（C:、D:…）ごとの空き容量、起動からの時間を、ドット数字の値・ゲージ・小さな見出しの3段で左端から並べる。値は5分おきに測り直し（CPUは0.25秒かけて測る）、その間は `data/sensors-cache.txt` に残した前回の値を使う。起動からの時間だけは毎分進める。使用率が `warning-at`% 以上で `warning` 色、`critical-at`% 以上で `critical` 色 |
+| `battery` | `weight`、`font-size`、`warning-at`（既定50）、`critical-at`（既定20） | 接続中Bluetooth機器を種類の絵（キーボード、マウス、ヘッドホン、ゲームパッド、その他）と残量で示し、領域の右端から左へ並べる。時計の左に置く想定。残量が `warning-at`% 以下で `warning` 色、`critical-at`% 以下で `critical` 色。機器がなければ何も描かない。種類の決め方は [bluetooth-battery.md](bluetooth-battery.md) |
 | `clock` | `weight`、`style`（`thin` または `pixel`、既定 `pixel`）、`date-size`、`time-size` | 日付と時刻を右寄せで表示する。`thin` は細いなめらかな書体（Segoe UI Light）で「12月16日」と時刻、`pixel` は5×7ドットの数字 |
-| `week` | `weight`、`offset`（0=今週, 1=来週, 2=再来週）、`date-size`、`detail-size`、`max-events` | 日曜始まりの1週間7日分。週の見出しは付けない。四角い枠のマスの左上に時計と同じドット数字で大きく日を書き、行の先頭と1日だけ前に小さく「12/」を付ける（曜日は書かず、日曜・祝日の赤と土曜の青で示す）。その下に祝日名と予定、右下に天気（最高/最低気温とアイコン、今週と来週のみ）を置く。予定がない日は何も書かない。今日はaccent色の枠で囲み、中を薄くaccent色にする。来週以降のマスは枠を暗くする。日曜・祝日と土曜の日付は `holiday` / `saturday` 色、過ぎた日は薄くする。`max-events` の既定は今週2件、それ以外1件 |
+| `week` | `weight`、`offset`（0=今週, 1=来週, 2=再来週）、`date-size`、`detail-size`、`max-events`、`weather`（`show` / `hide`。既定は今週・来週 `show`、再来週 `hide`）、`weather-size`（天気の気温とアイコンの大きさの元になる文字サイズ。既定は `detail-size` と同じ） | 日曜始まりの1週間7日分。週の見出しは付けない。四角い枠のマスの左上に時計と同じドット数字で大きく日を書き、行の先頭と1日だけ前に小さく「12/」を付ける（曜日は書かず、日曜・祝日の赤と土曜の青で示す）。その下に祝日名と予定、右下に天気（最高/最低気温とアイコン、今週と来週のみ）を置く。予定がない日は何も書かない。今日はaccent色の枠で囲み、中を薄くaccent色にする。来週以降のマスは枠を暗くする。日曜・祝日と土曜の日付は `holiday` / `saturday` 色、過ぎた日は薄くする。`max-events` の既定は今週2件、それ以外1件。マスに入りきらないときは最後の1行を「ほか○件」にする |
 | `news` | `weight`、`title`、`font-size`、`max-items`（1〜20）、`columns`（1〜4、既定1） | JSON v2の見出しと天気の出典。見出しは上から下へ詰め、列が埋まったら右の列へ進む。領域に入りきらない分は描かない |
-| `sky` | `weight`、`title`、`font-size` | 今日の降水確率（50%以上は土曜の青）、日の出、日の入り、月（満ち欠けの絵、呼び名、正午の月齢）を4行で示す。降水確率と日の出入りはJSON v2の当日の `sky`、月はその場で計算する（Meeusの新月計算、誤差1時間程度）。データがなければ `--` を出す |
+| `sky` | `weight`、`title`、`font-size`、`rain-highlight-at`（既定50） | 今日の降水確率（`rain-highlight-at`% 以上は土曜の青）、日の出、日の入り、月（満ち欠けの絵、呼び名、正午の月齢）を4行で示す。降水確率と日の出入りはJSON v2の当日の `sky`、月はその場で計算する（Meeusの新月計算、誤差1時間程度）。データがなければ `--` を出す |
 
-値の範囲：`weight` は1〜1000の整数（既定1）、`gap`・`padding` は0〜20%（既定0%）、文字サイズは0.25〜10%、`max-events` は0〜5。
+値の範囲：`weight` は1〜1000の整数（既定1）、`gap`・`padding`・`inner-padding` は0〜20%（既定0%）、文字サイズは0.25〜10%、`max-events` は0〜5。`system` のしきい値は1〜100で `warning-at` ≦ `critical-at`、`battery` は0〜100で `critical-at` ≦ `warning-at`、`rain-highlight-at` は0〜101（101で色を変えない）。`font` は1〜31文字。
 
 同じ部品を複数置いてもよく、置かない部品は描画しない。
 

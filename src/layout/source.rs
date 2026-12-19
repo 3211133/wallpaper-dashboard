@@ -21,6 +21,9 @@ const MAX_WEIGHT: u32 = 1_000;
 const MAX_LENGTH: u32 = 2_000;
 const DEFAULT_SATURDAY: [u8; 3] = [120, 170, 245];
 const DEFAULT_HOLIDAY: [u8; 3] = [240, 120, 120];
+const DEFAULT_WARNING: [u8; 3] = [240, 177, 70];
+const DEFAULT_CRITICAL: [u8; 3] = [232, 91, 91];
+const DEFAULT_FONT: &str = "DotGothic16";
 /// Reference size used by compile-layout to catch layouts that cannot fit.
 const CHECK_WIDTH: u32 = 1_920;
 const CHECK_HEIGHT: u32 = 1_080;
@@ -87,6 +90,10 @@ pub(crate) fn parse_source(source: &str) -> Result<Layout, String> {
             "muted",
             "saturday",
             "holiday",
+            "warning",
+            "critical",
+            "font",
+            "inner-padding",
             "padding",
             "gap",
         ],
@@ -116,6 +123,13 @@ pub(crate) fn parse_source(source: &str) -> Result<Layout, String> {
         muted: color_attribute(&root, "muted")?,
         saturday: optional_color_attribute(&root, "saturday", DEFAULT_SATURDAY)?,
         holiday: optional_color_attribute(&root, "holiday", DEFAULT_HOLIDAY)?,
+        warning: optional_color_attribute(&root, "warning", DEFAULT_WARNING)?,
+        critical: optional_color_attribute(&root, "critical", DEFAULT_CRITICAL)?,
+        font: font_face_attribute(&root)?,
+        inner_padding: match root.attributes.get("inner-padding") {
+            Some(_) => Some(length_attribute(&root, "inner-padding")?),
+            None => None,
+        },
         root: Stack {
             direction: Direction::Column,
             gap: length_attribute(&root, "gap")?,
@@ -206,13 +220,30 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
             NodeKind::Spacer
         }
         "system" => {
-            reject_unknown_attributes(element, &["weight", "font-size"])?;
+            reject_unknown_attributes(
+                element,
+                &["weight", "font-size", "warning-at", "critical-at"],
+            )?;
+            let warning_at = integer_attribute(element, "warning-at", 1, 100)?.unwrap_or(75);
+            let critical_at = integer_attribute(element, "critical-at", 1, 100)?.unwrap_or(90);
+            if warning_at > critical_at {
+                return Err(at(
+                    element.line,
+                    element.column,
+                    "<system> warning-at must not be above critical-at",
+                ));
+            }
             NodeKind::System(SystemLayout {
                 font_size: font_attribute(element, "font-size")?,
+                warning_at: warning_at as u8,
+                critical_at: critical_at as u8,
             })
         }
         "sky" => {
-            reject_unknown_attributes(element, &["weight", "title", "font-size"])?;
+            reject_unknown_attributes(
+                element,
+                &["weight", "title", "font-size", "rain-highlight-at"],
+            )?;
             let title = required(element, "title")?;
             if title.value.trim().is_empty()
                 || title.value.chars().count() > 40
@@ -227,12 +258,28 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
             NodeKind::Sky(SkyLayout {
                 title: title.value.clone(),
                 font_size: font_attribute(element, "font-size")?,
+                rain_highlight_at: integer_attribute(element, "rain-highlight-at", 0, 101)?
+                    .unwrap_or(50) as u8,
             })
         }
         "battery" => {
-            reject_unknown_attributes(element, &["weight", "font-size"])?;
+            reject_unknown_attributes(
+                element,
+                &["weight", "font-size", "warning-at", "critical-at"],
+            )?;
+            let warning_at = integer_attribute(element, "warning-at", 0, 100)?.unwrap_or(50);
+            let critical_at = integer_attribute(element, "critical-at", 0, 100)?.unwrap_or(20);
+            if critical_at > warning_at {
+                return Err(at(
+                    element.line,
+                    element.column,
+                    "<battery> critical-at must not be above warning-at",
+                ));
+            }
             NodeKind::Battery(BatteryLayout {
                 font_size: font_attribute(element, "font-size")?,
+                warning_at: warning_at as u8,
+                critical_at: critical_at as u8,
             })
         }
         "clock" => {
@@ -259,17 +306,46 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
         "week" => {
             reject_unknown_attributes(
                 element,
-                &["weight", "offset", "date-size", "detail-size", "max-events"],
+                &[
+                    "weight",
+                    "offset",
+                    "date-size",
+                    "detail-size",
+                    "max-events",
+                    "weather",
+                    "weather-size",
+                ],
             )?;
             let offset = integer_attribute(element, "offset", 0, 2)?
                 .ok_or_else(|| missing(element, "offset"))? as u8;
             let default_events = if offset == 0 { 2 } else { 1 };
+            let detail_size = font_attribute(element, "detail-size")?;
+            let show_weather = match element.attributes.get("weather") {
+                // The forecast reaches only this week and next.
+                None => offset < 2,
+                Some(attribute) => match attribute.value.trim() {
+                    "show" => true,
+                    "hide" => false,
+                    other => {
+                        return Err(at(
+                            attribute.line,
+                            attribute.column,
+                            &format!("<week> weather must be show or hide, not '{other}'"),
+                        ))
+                    }
+                },
+            };
             NodeKind::Week(WeekLayout {
                 offset,
                 date_size: font_attribute(element, "date-size")?,
-                detail_size: font_attribute(element, "detail-size")?,
+                detail_size,
                 max_events: integer_attribute(element, "max-events", 0, 5)?
                     .unwrap_or(default_events) as u8,
+                show_weather,
+                weather_size: match element.attributes.get("weather-size") {
+                    Some(_) => font_attribute(element, "weather-size")?,
+                    None => detail_size,
+                },
             })
         }
         "news" => {
@@ -323,7 +399,8 @@ pub fn to_xml(layout: &Layout) -> String {
     let mut output = format!(
         "<!-- Compiled by wallpaper-dashboard compile-layout. Edit the source XML instead. -->\n\
          <wallpaper version=\"{SOURCE_VERSION}\" background=\"{}\" panel=\"{}\" accent=\"{}\" \
-         text=\"{}\" muted=\"{}\" saturday=\"{}\" holiday=\"{}\" padding=\"{}\" gap=\"{}\">\n",
+         text=\"{}\" muted=\"{}\" saturday=\"{}\" holiday=\"{}\" warning=\"{}\" critical=\"{}\" \
+         font=\"{}\"{} padding=\"{}\" gap=\"{}\">\n",
         color_string(layout.background),
         color_string(layout.panel),
         color_string(layout.accent),
@@ -331,6 +408,13 @@ pub fn to_xml(layout: &Layout) -> String {
         color_string(layout.muted),
         color_string(layout.saturday),
         color_string(layout.holiday),
+        color_string(layout.warning),
+        color_string(layout.critical),
+        escape_attribute(&layout.font),
+        layout
+            .inner_padding
+            .map(|padding| format!(" inner-padding=\"{}\"", format_percent(padding)))
+            .unwrap_or_default(),
         format_percent(layout.root.padding),
         format_percent(layout.root.gap),
     );
@@ -352,9 +436,12 @@ fn write_node(output: &mut String, node: &Node, depth: usize) {
             format_percent(stack.padding)
         ),
         NodeKind::Spacer => String::new(),
-        NodeKind::Battery(battery) => {
-            format!("font-size=\"{}\"", format_percent(battery.font_size))
-        }
+        NodeKind::Battery(battery) => format!(
+            "font-size=\"{}\" warning-at=\"{}\" critical-at=\"{}\"",
+            format_percent(battery.font_size),
+            battery.warning_at,
+            battery.critical_at
+        ),
         NodeKind::Clock(clock) => format!(
             "style=\"{}\" date-size=\"{}\" time-size=\"{}\"",
             clock.style.key(),
@@ -362,20 +449,27 @@ fn write_node(output: &mut String, node: &Node, depth: usize) {
             format_percent(clock.time_size)
         ),
         NodeKind::Week(week) => format!(
-            "offset=\"{}\" date-size=\"{}\" detail-size=\"{}\" max-events=\"{}\"",
+            "offset=\"{}\" date-size=\"{}\" detail-size=\"{}\" max-events=\"{}\" \
+             weather=\"{}\" weather-size=\"{}\"",
             week.offset,
             format_percent(week.date_size),
             format_percent(week.detail_size),
-            week.max_events
+            week.max_events,
+            if week.show_weather { "show" } else { "hide" },
+            format_percent(week.weather_size)
         ),
         NodeKind::Sky(sky) => format!(
-            "title=\"{}\" font-size=\"{}\"",
+            "title=\"{}\" font-size=\"{}\" rain-highlight-at=\"{}\"",
             escape_attribute(&sky.title),
-            format_percent(sky.font_size)
+            format_percent(sky.font_size),
+            sky.rain_highlight_at
         ),
-        NodeKind::System(system) => {
-            format!("font-size=\"{}\"", format_percent(system.font_size))
-        }
+        NodeKind::System(system) => format!(
+            "font-size=\"{}\" warning-at=\"{}\" critical-at=\"{}\"",
+            format_percent(system.font_size),
+            system.warning_at,
+            system.critical_at
+        ),
         NodeKind::News(news) => format!(
             "title=\"{}\" font-size=\"{}\" max-items=\"{}\" columns=\"{}\"",
             escape_attribute(&news.title),
@@ -482,6 +576,22 @@ fn optional_color_attribute(
         Some(_) => color_attribute(element, name),
         None => Ok(default),
     }
+}
+
+/// A typeface name as Windows takes it: 1 to 31 printable characters.
+fn font_face_attribute(element: &XmlElement) -> Result<String, String> {
+    let Some(attribute) = element.attributes.get("font") else {
+        return Ok(DEFAULT_FONT.to_owned());
+    };
+    let face = attribute.value.trim();
+    if face.is_empty() || face.chars().count() > 31 || face.chars().any(char::is_control) {
+        return Err(at(
+            attribute.line,
+            attribute.column,
+            "font must be a typeface name of 1 to 31 printable characters",
+        ));
+    }
+    Ok(face.to_owned())
 }
 
 fn required<'a>(element: &'a XmlElement, name: &str) -> Result<&'a Attribute, String> {
@@ -822,6 +932,60 @@ mod tests {
             parse_source(&encoded).expect("normalized XML is valid"),
             layout
         );
+    }
+
+    #[test]
+    fn appearance_attributes_have_todays_defaults_and_round_trip() {
+        let layout = parse_source(BUNDLED).expect("bundled layout is valid");
+        assert_eq!(layout.warning, super::DEFAULT_WARNING);
+        assert_eq!(layout.critical, super::DEFAULT_CRITICAL);
+        assert_eq!(layout.font, "DotGothic16");
+        assert_eq!(layout.inner_padding, None);
+        let weeks: Vec<(bool, u32, u32)> = layout
+            .resolve(1_920, 1_080)
+            .unwrap()
+            .iter()
+            .filter_map(|item| match item.kind {
+                NodeKind::Week(week) => {
+                    Some((week.show_weather, week.weather_size, week.detail_size))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(weeks.iter().map(|week| week.0).collect::<Vec<_>>(), [true, true, false]);
+        assert!(weeks.iter().all(|week| week.1 == week.2));
+
+        let custom = BUNDLED
+            .replacen(
+                "padding=\"3.00%\"",
+                "warning=\"#112233\" critical=\"#445566\" font=\"Meiryo\" \
+                 inner-padding=\"0.50%\" padding=\"3.00%\"",
+                1,
+            )
+            .replacen(
+                "max-events=\"5\" />",
+                "max-events=\"5\" weather=\"hide\" weather-size=\"1.20%\" />",
+                1,
+            )
+            .replacen(
+                "<system weight=\"2\" font-size=\"2.00%\" />",
+                "<system weight=\"2\" font-size=\"2.00%\" warning-at=\"60\" critical-at=\"80\" />",
+                1,
+            );
+        let parsed = parse_source(&custom).expect("custom attributes are valid");
+        assert_eq!(parsed.warning, [0x11, 0x22, 0x33]);
+        assert_eq!(parsed.font, "Meiryo");
+        assert_eq!(parsed.inner_padding, Some(50));
+        assert_eq!(parse_source(&to_xml(&parsed)).unwrap(), parsed);
+
+        for (from, to, message) in [
+            ("font-size=\"2.00%\" />", "font-size=\"2.00%\" warning-at=\"95\" />", "warning-at must not be above"),
+            ("max-events=\"5\" />", "max-events=\"5\" weather=\"yes\" />", "weather must be show or hide"),
+            ("padding=\"3.00%\"", "font=\"\" padding=\"3.00%\"", "font must be a typeface name"),
+        ] {
+            let error = parse_source(&BUNDLED.replacen(from, to, 1)).expect_err(message);
+            assert!(error.contains(message), "{error}");
+        }
     }
 
     #[test]

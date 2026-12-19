@@ -1,18 +1,18 @@
 <!-- Compiled by wallpaper-dashboard compile-layout. Edit the source XML instead. -->
-<wallpaper version="2" background="#070A07" panel="#1E4A2A" accent="#3DFF7A" text="#B6F5C4" muted="#5C9468" saturday="#6FC7E0" holiday="#FF6B57" padding="3.00%" gap="1.50%">
+<wallpaper version="2" background="#070A07" panel="#1E4A2A" accent="#3DFF7A" text="#B6F5C4" muted="#5C9468" saturday="#6FC7E0" holiday="#FF6B57" warning="#F0B146" critical="#E85B5B" font="DotGothic16" padding="3.00%" gap="1.50%">
   <row weight="161" gap="1.00%" padding="0.00%">
-    <system weight="2" font-size="2.00%" />
-    <battery weight="1" font-size="2.00%" />
+    <system weight="2" font-size="2.00%" warning-at="75" critical-at="90" />
+    <battery weight="1" font-size="2.00%" warning-at="50" critical-at="20" />
     <clock weight="1" style="pixel" date-size="2.40%" time-size="8.50%" />
   </row>
-  <week weight="259" offset="0" date-size="2.00%" detail-size="1.60%" max-events="5" />
+  <week weight="259" offset="0" date-size="2.00%" detail-size="1.60%" max-events="5" weather="show" weather-size="1.60%" />
   <row weight="128" gap="1.00%" padding="0.00%">
-    <week weight="1" offset="1" date-size="1.60%" detail-size="1.00%" max-events="5" />
-    <week weight="1" offset="2" date-size="1.60%" detail-size="1.00%" max-events="5" />
+    <week weight="1" offset="1" date-size="1.60%" detail-size="1.00%" max-events="5" weather="show" weather-size="1.00%" />
+    <week weight="1" offset="2" date-size="1.60%" detail-size="1.00%" max-events="5" weather="hide" weather-size="1.00%" />
   </row>
   <spacer weight="56" />
   <row weight="348" gap="1.00%" padding="0.00%">
     <news weight="5" title="ニュース" font-size="1.80%" max-items="20" columns="2" />
-    <sky weight="2" title="今日の空" font-size="1.80%" />
+    <sky weight="2" title="今日の空" font-size="1.80%" rain-highlight-at="50" />
   </row>
 </wallpaper>

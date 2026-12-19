@@ -29,26 +29,14 @@ const WEATHER_DAYS: usize = 14;
 const STALE_AFTER_SECONDS: u32 = 129_600;
 const WEATHER_ATTRIBUTION: &str =
     "Weather: Open-Meteo (CC BY 4.0) https://open-meteo.com/en/license";
-/// Top stories. Required: the refresh fails if this feed cannot be read.
-const NEWS_FEED_URL: &str = "https://news.web.nhk/n-data/conf/na/rss/cat0.xml";
-/// Category feeds that top up the headline list. A failure is logged and skipped.
-const SUPPLEMENTAL_NEWS_FEEDS: [(&str, &str); 4] = [
-    (
-        "society",
-        "https://news.web.nhk/n-data/conf/na/rss/cat1.xml",
-    ),
-    (
-        "politics",
-        "https://news.web.nhk/n-data/conf/na/rss/cat4.xml",
-    ),
-    (
-        "economy",
-        "https://news.web.nhk/n-data/conf/na/rss/cat5.xml",
-    ),
-    (
-        "international",
-        "https://news.web.nhk/n-data/conf/na/rss/cat6.xml",
-    ),
+/// News feeds used when `data-sources.ini` names none: NHK top stories,
+/// then society, politics, economy and international.
+const DEFAULT_NEWS_FEEDS: [&str; 5] = [
+    "https://news.web.nhk/n-data/conf/na/rss/cat0.xml",
+    "https://news.web.nhk/n-data/conf/na/rss/cat1.xml",
+    "https://news.web.nhk/n-data/conf/na/rss/cat4.xml",
+    "https://news.web.nhk/n-data/conf/na/rss/cat5.xml",
+    "https://news.web.nhk/n-data/conf/na/rss/cat6.xml",
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -59,6 +47,9 @@ pub struct DataSourceSettings {
     /// Secret iCal addresses (e.g. Google Calendar). Empty: events are kept
     /// as they are in the output file.
     pub calendar_urls: Vec<String>,
+    /// RSS 2.0 feeds, in order. The first is required (the refresh fails
+    /// without it); the rest top up the list and are skipped on failure.
+    pub news_feeds: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +70,7 @@ pub fn read_settings(path: &Path) -> AppResult<DataSourceSettings> {
 pub fn parse_settings(input: &str) -> AppResult<DataSourceSettings> {
     let mut values = BTreeMap::new();
     let mut calendar_urls = Vec::new();
+    let mut news_feeds = Vec::new();
     for (line_index, line) in input.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -98,6 +90,17 @@ pub fn parse_settings(input: &str) -> AppResult<DataSourceSettings> {
                 .into());
             }
             calendar_urls.push(value.to_owned());
+            continue;
+        }
+        if key == "news_feed" {
+            if !value.starts_with("https://") || value.len() > 2048 {
+                return Err(format!(
+                    "settings line {}: news_feed must be an https:// address",
+                    line_index + 1
+                )
+                .into());
+            }
+            news_feeds.push(value.to_owned());
             continue;
         }
         if !matches!(key, "latitude" | "longitude" | "timezone") {
@@ -138,6 +141,14 @@ pub fn parse_settings(input: &str) -> AppResult<DataSourceSettings> {
         longitude,
         timezone,
         calendar_urls,
+        news_feeds: if news_feeds.is_empty() {
+            DEFAULT_NEWS_FEEDS
+                .iter()
+                .map(|feed| (*feed).to_owned())
+                .collect()
+        } else {
+            news_feeds
+        },
     })
 }
 
@@ -156,17 +167,22 @@ pub fn refresh(
         &format!("days={}", weather_days.len()),
     )?;
 
-    logger.debug("news.fetch.started", "source=nhk-rss feed=top")?;
-    let top_headlines = parse_nhk_rss(&curl_get(NEWS_FEED_URL, MAX_API_RESPONSE_BYTES)?)?;
+    let (main_feed, other_feeds) = settings
+        .news_feeds
+        .split_first()
+        .ok_or("no news feed is configured")?;
+    logger.debug("news.fetch.started", "feed=1")?;
+    let top_headlines = parse_nhk_rss(&curl_get(main_feed, MAX_API_RESPONSE_BYTES)?)?;
     let mut category_headlines = Vec::new();
-    for (label, url) in SUPPLEMENTAL_NEWS_FEEDS {
+    for (index, url) in other_feeds.iter().enumerate() {
         match curl_get(url, MAX_API_RESPONSE_BYTES)
             .and_then(|response| Ok(parse_nhk_rss(&response)?))
         {
             Ok(headlines) => category_headlines.push(headlines),
-            Err(error) => {
-                logger.info("news.fetch.skipped", &format!("feed={label} error={error}"))?
-            }
+            Err(error) => logger.info(
+                "news.fetch.skipped",
+                &format!("feed={} error={error}", index + 2),
+            )?,
         }
     }
     let headlines = combine_headlines(&top_headlines, &category_headlines, MAX_NEWS_ITEMS);
@@ -780,6 +796,12 @@ mod tests {
             vec!["https://example.com/a.ics", "https://example.com/b.ics"]
         );
         assert!(parse_settings(base).unwrap().calendar_urls.is_empty());
+        // No news_feed line: the NHK feeds; any line replaces them all.
+        assert_eq!(parse_settings(base).unwrap().news_feeds.len(), 5);
+        let custom =
+            parse_settings(&format!("{base}news_feed=https://example.com/rss.xml\n")).unwrap();
+        assert_eq!(custom.news_feeds, vec!["https://example.com/rss.xml"]);
+        assert!(parse_settings(&format!("{base}news_feed=ftp://example.com/rss\n")).is_err());
         assert!(parse_settings(&format!(
             "{base}calendar_ics_url=http://example.com/a.ics\n"
         ))

@@ -74,7 +74,7 @@ pub(super) fn draw_sky(
             "降水確率",
             rain.map(|rain| format!("{rain}%"))
                 .unwrap_or_else(|| "--%".to_owned()),
-            if rain.is_some_and(|rain| rain >= 50) {
+            if rain.is_some_and(|rain| rain >= sky_layout.rain_highlight_at) {
                 layout.saturday
             } else {
                 layout.text

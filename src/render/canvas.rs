@@ -9,6 +9,8 @@ pub(super) struct Canvas {
     pub(super) width: u32,
     pub(super) height: u32,
     pub(super) pixels: Vec<u8>,
+    /// Typeface for `system_text` and friends (the layout's `font`).
+    pub(super) text_face: &'static str,
 }
 
 impl Canvas {
@@ -21,6 +23,7 @@ impl Canvas {
             width,
             height,
             pixels,
+            text_face: crate::platform::system_font::BUNDLED_FACE,
         }
     }
 
@@ -132,7 +135,10 @@ impl Canvas {
             font_height,
             color,
             value,
-            TextStyle::regular(align),
+            TextStyle {
+                face: self.text_face,
+                ..TextStyle::regular(align)
+            },
         )
     }
 

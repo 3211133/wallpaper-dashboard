@@ -4,7 +4,7 @@
 
 use super::canvas::Canvas;
 use super::device_icon;
-use crate::layout::{Layout, PixelRegion};
+use crate::layout::{BatteryLayout, Layout, PixelRegion};
 use crate::platform::bluetooth_battery::BluetoothBattery;
 use std::error::Error;
 
@@ -15,6 +15,7 @@ pub(super) fn draw_bluetooth_battery_header(
     region: PixelRegion,
     padding: i32,
     layout: &Layout,
+    battery_layout: &BatteryLayout,
     font_size: i32,
     batteries: &[BluetoothBattery],
 ) -> AppResult<()> {
@@ -30,7 +31,7 @@ pub(super) fn draw_bluetooth_battery_header(
     for (position, battery) in batteries.iter().take(shown).rev().enumerate() {
         let slot_x =
             region.x + region.width - (position as i32 + 1) * slot_width - position as i32 * gap;
-        let level_color = battery_fill_color(battery.percent, layout.accent);
+        let level_color = battery_fill_color(battery.percent, layout, battery_layout);
         device_icon::draw(
             &mut canvas.pixels,
             canvas.width,
@@ -58,7 +59,7 @@ pub(super) fn draw_bluetooth_battery_header(
             gauge_y + gauge_height + padding / 2 + (font_size - 7 * scale) / 2,
             &label,
             scale,
-            if battery.percent <= 50 {
+            if battery.percent <= battery_layout.warning_at {
                 level_color
             } else {
                 layout.text
@@ -76,11 +77,13 @@ fn visible_count(devices: usize, width: i32, slot_width: i32, gap: i32) -> usize
     devices.min(((width + gap) / (slot_width + gap)) as usize)
 }
 
-fn battery_fill_color(percent: u8, healthy_color: [u8; 3]) -> [u8; 3] {
-    match percent {
-        0..=20 => [232, 91, 91],
-        21..=50 => [240, 177, 70],
-        _ => healthy_color,
+fn battery_fill_color(percent: u8, layout: &Layout, battery: &BatteryLayout) -> [u8; 3] {
+    if percent <= battery.critical_at {
+        layout.critical
+    } else if percent <= battery.warning_at {
+        layout.warning
+    } else {
+        layout.accent
     }
 }
 
@@ -136,11 +139,17 @@ mod tests {
 
     #[test]
     fn battery_icon_color_tracks_low_medium_and_healthy_levels() {
-        let accent = [85, 194, 163];
-        assert_eq!(battery_fill_color(20, accent), [232, 91, 91]);
-        assert_eq!(battery_fill_color(21, accent), [240, 177, 70]);
-        assert_eq!(battery_fill_color(50, accent), [240, 177, 70]);
-        assert_eq!(battery_fill_color(51, accent), accent);
+        let (layout, _) =
+            compiled::read_file(Path::new("layouts/calendar-dashboard.compiled.xml")).unwrap();
+        let battery = crate::layout::BatteryLayout {
+            font_size: 200,
+            warning_at: 50,
+            critical_at: 20,
+        };
+        assert_eq!(battery_fill_color(20, &layout, &battery), layout.critical);
+        assert_eq!(battery_fill_color(21, &layout, &battery), layout.warning);
+        assert_eq!(battery_fill_color(50, &layout, &battery), layout.warning);
+        assert_eq!(battery_fill_color(51, &layout, &battery), layout.accent);
     }
 
     #[test]

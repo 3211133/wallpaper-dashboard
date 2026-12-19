@@ -3,20 +3,18 @@
 //! gauge and a small label, like the device batteries next to it.
 
 use super::canvas::{Canvas, TextAlign};
-use crate::layout::{Layout, PixelRegion};
+use crate::layout::{Layout, PixelRegion, SystemLayout};
 use crate::platform::system_stats::SystemStats;
 use std::error::Error;
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
-
-const WARNING: [u8; 3] = [240, 177, 70];
-const CRITICAL: [u8; 3] = [232, 91, 91];
 
 pub(super) fn draw_system(
     canvas: &mut Canvas,
     region: PixelRegion,
     padding: i32,
     layout: &Layout,
+    system_layout: &SystemLayout,
     font_size: i32,
     stats: &SystemStats,
 ) -> AppResult<()> {
@@ -75,7 +73,7 @@ pub(super) fn draw_system(
                 gauge_y,
                 filled,
                 gauge_height,
-                load_color(*load, layout.accent),
+                load_color(*load, layout, system_layout),
             );
         }
         canvas.aligned_text(
@@ -92,11 +90,13 @@ pub(super) fn draw_system(
 }
 
 /// Busy or full: the opposite of a battery, high is bad.
-fn load_color(percent: u8, normal: [u8; 3]) -> [u8; 3] {
-    match percent {
-        90.. => CRITICAL,
-        75..=89 => WARNING,
-        _ => normal,
+fn load_color(percent: u8, layout: &Layout, system: &SystemLayout) -> [u8; 3] {
+    if percent >= system.critical_at {
+        layout.critical
+    } else if percent >= system.warning_at {
+        layout.warning
+    } else {
+        layout.accent
     }
 }
 
@@ -127,6 +127,8 @@ fn format_uptime(seconds: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::{format_bytes, format_uptime, load_color};
+    use crate::layout::{compiled, SystemLayout};
+    use std::path::Path;
 
     #[test]
     fn values_fit_five_bitmap_characters() {
@@ -136,7 +138,20 @@ mod tests {
         assert_eq!(format_uptime(3 * 86_400 + 4 * 3_600), "3d04h");
         assert_eq!(format_bytes(215 << 30), "215G");
         assert_eq!(format_bytes(1_288_490_188_800), "1.2T");
-        assert_eq!(load_color(95, [0; 3]), [232, 91, 91]);
-        assert_eq!(load_color(40, [1; 3]), [1; 3]);
+    }
+
+    #[test]
+    fn load_colors_follow_the_layout_thresholds() {
+        let (layout, _) =
+            compiled::read_file(Path::new("layouts/calendar-dashboard.compiled.xml")).unwrap();
+        let system = SystemLayout {
+            font_size: 200,
+            warning_at: 75,
+            critical_at: 90,
+        };
+        assert_eq!(load_color(95, &layout, &system), layout.critical);
+        assert_eq!(load_color(90, &layout, &system), layout.critical);
+        assert_eq!(load_color(75, &layout, &system), layout.warning);
+        assert_eq!(load_color(74, &layout, &system), layout.accent);
     }
 }

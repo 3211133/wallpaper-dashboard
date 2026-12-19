@@ -118,20 +118,21 @@ pub(super) fn draw_week(
         // after next is too far out for a forecast.
         let weather = day
             .and_then(|entry| entry.weather.as_deref())
-            .filter(|value| week.offset < 2 && !value.trim().is_empty());
+            .filter(|value| week.show_weather && !value.trim().is_empty());
+        let weather_font = percentage_pixels(week.weather_size, canvas_height);
         if let Some(weather) = weather {
             draw_weather_corner(
                 canvas,
                 text_x,
                 text_width,
                 text_bottom,
-                info_font,
+                weather_font,
                 fade(layout.accent),
                 weather,
             )?;
         }
-        let text_bottom = if week.offset < 2 {
-            text_bottom - weather_corner_height(info_font)
+        let text_bottom = if week.show_weather {
+            text_bottom - weather_corner_height(weather_font)
         } else {
             text_bottom
         };

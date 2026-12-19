@@ -47,7 +47,7 @@ pub(super) fn draw_news(
         news_text_y,
         news_width,
         news_font,
-        if stale { [240, 177, 70] } else { layout.accent },
+        if stale { layout.warning } else { layout.accent },
         &heading,
     )?;
     news_text_y += news_font + padding;

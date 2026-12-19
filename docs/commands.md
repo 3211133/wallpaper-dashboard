@@ -46,7 +46,7 @@
 
 `wallpaper-dashboard refresh-data [--config <data-sources.ini>] [--output <path>] [-debug | --debug]`
 
-Open-Meteoの天気予報とNHKニュースRSSを取得し、既定では `data/calendar-dashboard-data-v2.json` を更新する。`--config` は `data-sources.ini` を指し、`latitude`, `longitude`, `timezone` を設定する。ニュース取得にAPIキーは不要。`calendar_ics_url`（複数可）があれば、iCalの予定で画面の21日分の `events` を置き換える。カレンダーの取得に失敗したときは前回の予定を残して続ける（[google-calendar-ical-v1.md](google-calendar-ical-v1.md)）。片方の取得やJSON検証に失敗した場合は、前回の出力を置き換えない。
+Open-Meteoの天気予報とNHKニュースRSSを取得し、既定では `data/calendar-dashboard-data-v2.json` を更新する。`--config` は `data-sources.ini` を指し、`latitude`, `longitude`, `timezone` を設定する。ニュース取得にAPIキーは不要。`news_feed`（複数可、先頭が必須のフィード）でニュースの取得元を変えられ、省略時はNHKの5フィード。`calendar_ics_url`（複数可）があれば、iCalの予定で画面の21日分の `events` を置き換える。カレンダーの取得に失敗したときは前回の予定を残して続ける（[google-calendar-ical-v1.md](google-calendar-ical-v1.md)）。片方の取得やJSON検証に失敗した場合は、前回の出力を置き換えない。
 
 ### `install-data-schedule`、`data-schedule-status`、`remove-data-schedule`
 
