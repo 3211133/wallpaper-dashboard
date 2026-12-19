@@ -1,0 +1,264 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Schema for the layout XML, version 2 (docs/layout-source-v2.md).
+  Editors that understand XSD (VS Code with the XML extension, Visual Studio,
+  JetBrains IDEs) use it for completion, hover help and checking while you
+  type. compile-layout remains the final check: it also enforces the numeric
+  ranges noted below and that every child gets at least one pixel.
+
+  Keep in step with src/layout/source.rs: a unit test compares the attribute
+  names declared here with the ones the parser accepts.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+
+  <!-- Value types ======================================================== -->
+
+  <xs:simpleType name="color">
+    <xs:annotation><xs:documentation>色。#RRGGBB（16進6桁）。</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="#[0-9A-Fa-f]{6}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="length">
+    <xs:annotation><xs:documentation>画面の高さに対する割合。0〜20%、小数2桁まで（例 1.50%）。</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="((1?[0-9])(\.[0-9]{1,2})?|20(\.0{1,2})?)%"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="fontSize">
+    <xs:annotation><xs:documentation>文字サイズ。画面の高さに対する割合で0.25〜10%、小数2桁まで（例 1.60%）。</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="([0-9](\.[0-9]{1,2})?|10(\.0{1,2})?)%"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="weight">
+    <xs:annotation><xs:documentation>親の空きを分け合う比。1〜1000、既定1。</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:positiveInteger">
+      <xs:maxInclusive value="1000"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="title">
+    <xs:annotation><xs:documentation>見出し。1〜40文字。</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="40"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="percent">
+    <xs:restriction base="xs:nonNegativeInteger">
+      <xs:maxInclusive value="100"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- Root ================================================================ -->
+
+  <xs:element name="wallpaper" type="wallpaper">
+    <xs:annotation><xs:documentation>ルート。子を上から下へ縦に並べる。</xs:documentation></xs:annotation>
+  </xs:element>
+
+  <xs:complexType name="wallpaper">
+    <xs:group ref="children" maxOccurs="unbounded"/>
+    <xs:attribute name="version" use="required" fixed="2"/>
+    <xs:attribute name="background" type="color" use="required">
+      <xs:annotation><xs:documentation>背景と、マスの中の色。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="panel" type="color" use="required">
+      <xs:annotation><xs:documentation>枠の線、区切り線、ゲージの空き部分の色。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="accent" type="color" use="required">
+      <xs:annotation><xs:documentation>見出し、今日の枠、気温、正常なゲージの色。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="text" type="color" use="required">
+      <xs:annotation><xs:documentation>本文の色。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="muted" type="color" use="required">
+      <xs:annotation><xs:documentation>控えめな文字（ラベル、「ほか○件」）の色。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="saturday" type="color">
+      <xs:annotation><xs:documentation>土曜の日付の色。既定 #78AAF5。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="holiday" type="color">
+      <xs:annotation><xs:documentation>日曜・祝日の日付と祝日名の色。既定 #F07878。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="warning" type="color">
+      <xs:annotation><xs:documentation>注意の色（負荷の高いPC、減った電池、古いデータ）。既定 #F0B146。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="critical" type="color">
+      <xs:annotation><xs:documentation>警告の色（負荷の非常に高いPC、ほぼ空の電池）。既定 #E85B5B。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="font">
+      <xs:annotation><xs:documentation>文字の書体。既定 DotGothic16（同梱）。インストール済みの書体名も書ける。1〜31文字。</xs:documentation></xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:minLength value="1"/>
+          <xs:maxLength value="31"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="inner-padding" type="length">
+      <xs:annotation><xs:documentation>各部品の枠と中身の間。省略時は画面の高さの1%を4〜10pxに収めた値。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="padding" type="length">
+      <xs:annotation><xs:documentation>画面の四辺の余白。既定0%。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="gap" type="length">
+      <xs:annotation><xs:documentation>子どうしの間。既定0%。</xs:documentation></xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:group name="children">
+    <xs:choice>
+      <xs:element name="row" type="row"/>
+      <xs:element name="column" type="column"/>
+      <xs:element name="spacer" type="spacer"/>
+      <xs:element name="system" type="system"/>
+      <xs:element name="battery" type="battery"/>
+      <xs:element name="clock" type="clock"/>
+      <xs:element name="week" type="week"/>
+      <xs:element name="news" type="news"/>
+      <xs:element name="sky" type="sky"/>
+    </xs:choice>
+  </xs:group>
+
+  <!-- Containers ========================================================== -->
+
+  <xs:complexType name="row">
+    <xs:annotation><xs:documentation>子を左から右へ並べる。子は1つ以上。</xs:documentation></xs:annotation>
+    <xs:group ref="children" maxOccurs="unbounded"/>
+    <xs:attribute name="weight" type="weight"/>
+    <xs:attribute name="gap" type="length"/>
+    <xs:attribute name="padding" type="length"/>
+  </xs:complexType>
+
+  <xs:complexType name="column">
+    <xs:annotation><xs:documentation>子を上から下へ並べる。子は1つ以上。</xs:documentation></xs:annotation>
+    <xs:group ref="children" maxOccurs="unbounded"/>
+    <xs:attribute name="weight" type="weight"/>
+    <xs:attribute name="gap" type="length"/>
+    <xs:attribute name="padding" type="length"/>
+  </xs:complexType>
+
+  <xs:complexType name="spacer">
+    <xs:annotation><xs:documentation>何も描かない空き。</xs:documentation></xs:annotation>
+    <xs:attribute name="weight" type="weight"/>
+  </xs:complexType>
+
+  <!-- Components ========================================================== -->
+
+  <xs:complexType name="system">
+    <xs:annotation><xs:documentation>このPCのCPU・メモリ・ドライブの空き・起動からの時間。</xs:documentation></xs:annotation>
+    <xs:attribute name="weight" type="weight"/>
+    <xs:attribute name="font-size" type="fontSize" use="required"/>
+    <xs:attribute name="warning-at">
+      <xs:annotation><xs:documentation>この使用率（%）以上で warning 色。1〜100、既定75。critical-at 以下。</xs:documentation></xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="percent"><xs:minInclusive value="1"/></xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="critical-at">
+      <xs:annotation><xs:documentation>この使用率（%）以上で critical 色。1〜100、既定90。</xs:documentation></xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="percent"><xs:minInclusive value="1"/></xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="battery">
+    <xs:annotation><xs:documentation>接続中のBluetooth機器と電池残量。領域の右端から左へ並べる。</xs:documentation></xs:annotation>
+    <xs:attribute name="weight" type="weight"/>
+    <xs:attribute name="font-size" type="fontSize" use="required"/>
+    <xs:attribute name="warning-at" type="percent">
+      <xs:annotation><xs:documentation>残量（%）がこれ以下で warning 色。0〜100、既定50。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="critical-at" type="percent">
+      <xs:annotation><xs:documentation>残量（%）がこれ以下で critical 色。0〜100、既定20。warning-at 以下。</xs:documentation></xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="clock">
+    <xs:annotation><xs:documentation>日付と時刻（右寄せ）。</xs:documentation></xs:annotation>
+    <xs:attribute name="weight" type="weight"/>
+    <xs:attribute name="style" default="pixel">
+      <xs:annotation><xs:documentation>pixel＝5×7ドットの数字、thin＝細いなめらかな書体。</xs:documentation></xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="pixel"/>
+          <xs:enumeration value="thin"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="date-size" type="fontSize" use="required"/>
+    <xs:attribute name="time-size" type="fontSize" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="week">
+    <xs:annotation><xs:documentation>日曜始まりの1週間7日分。日付、祝日名、予定、天気。</xs:documentation></xs:annotation>
+    <xs:attribute name="weight" type="weight"/>
+    <xs:attribute name="offset" use="required">
+      <xs:annotation><xs:documentation>0＝今週、1＝来週、2＝再来週。</xs:documentation></xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:nonNegativeInteger"><xs:maxInclusive value="2"/></xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="date-size" type="fontSize" use="required"/>
+    <xs:attribute name="detail-size" type="fontSize" use="required">
+      <xs:annotation><xs:documentation>祝日名と予定の文字サイズ。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="max-events">
+      <xs:annotation><xs:documentation>1日に出す予定の上限。0〜5、既定は今週2・ほか1。入りきらない分は「ほか○件」。</xs:documentation></xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:nonNegativeInteger"><xs:maxInclusive value="5"/></xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="weather">
+      <xs:annotation><xs:documentation>右下の天気（気温とアイコン）。既定は今週・来週 show、再来週 hide。</xs:documentation></xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="show"/>
+          <xs:enumeration value="hide"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="weather-size" type="fontSize">
+      <xs:annotation><xs:documentation>天気の大きさの元になる文字サイズ。既定は detail-size と同じ。</xs:documentation></xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="news">
+    <xs:annotation><xs:documentation>ニュースの見出しと天気の出典。</xs:documentation></xs:annotation>
+    <xs:attribute name="weight" type="weight"/>
+    <xs:attribute name="title" type="title" use="required"/>
+    <xs:attribute name="font-size" type="fontSize" use="required"/>
+    <xs:attribute name="max-items" use="required">
+      <xs:annotation><xs:documentation>出す見出しの上限。1〜20。</xs:documentation></xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:positiveInteger"><xs:maxInclusive value="20"/></xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="columns">
+      <xs:annotation><xs:documentation>列の数。1〜4、既定1。</xs:documentation></xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:positiveInteger"><xs:maxInclusive value="4"/></xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="sky">
+    <xs:annotation><xs:documentation>今日の降水確率、日の出、日の入り、月。</xs:documentation></xs:annotation>
+    <xs:attribute name="weight" type="weight"/>
+    <xs:attribute name="title" type="title" use="required"/>
+    <xs:attribute name="font-size" type="fontSize" use="required"/>
+    <xs:attribute name="rain-highlight-at">
+      <xs:annotation><xs:documentation>降水確率（%）がこれ以上で土曜の青。0〜101、既定50（101で色を変えない）。</xs:documentation></xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:nonNegativeInteger"><xs:maxInclusive value="101"/></xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+</xs:schema>

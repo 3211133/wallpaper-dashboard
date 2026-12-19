@@ -10,6 +10,8 @@
     sunrise, sunset and moon), spacer (empty space).
 -->
 <wallpaper
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="layout-v2.xsd"
     version="2"
     background="#070A07"
     panel="#1E4A2A"

@@ -23,6 +23,17 @@ wallpaper.png
 
 編集途中のXMLが定期タスクに読まれないよう、確定版（compiled）を分けて残す。確定版は同じXML文法で、省略した既定値もすべて書き出した正規化済みの形にする。直接編集しない。
 
+## スキーマ（XSD）
+
+[layouts/layout-v2.xsd](../layouts/layout-v2.xsd) に、要素・属性・値の形・既定値の説明を置く。レイアウトXMLのルートに次の2属性を書くと、XSDに対応したエディタ（VS CodeのXML拡張、Visual Studio、JetBrains系）が入力中に補完・説明・チェックをする。どちらも描画には影響しない。
+
+```xml
+<wallpaper xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xsi:noNamespaceSchemaLocation="layout-v2.xsd" version="2" ...>
+```
+
+コマンドラインでは `powershell -ExecutionPolicy Bypass -File tools\validate-layout.ps1 [ファイル...]` で同じ検証ができる。XSDで表せない規則（文字サイズの下限0.25%、しきい値の大小関係、子に1ピクセル以上残ることなど）は `compile-layout` が確かめる。属性を足したり変えたりしたときはXSDも直す。XSDと解析器の属性名が食い違うと単体テストが失敗する。
+
 確定する前の確認には、XMLを直接指定してプレビューする。
 
 ```powershell
@@ -76,7 +87,7 @@ cargo run --release --offline -- render --layout layouts/calendar-dashboard.xml 
 
 ### 拒否するもの
 
-未知の要素と属性、重複した属性、閉じタグの不一致、部品要素の中の子要素、空の `row`/`column`、テキストノード、DTD、処理命令、属性の単引用符は受け付けない。入れ子は8段まで、要素数は64個まで、ファイルは256 KiB以下とする。エラーにはファイル名と行・列を付ける。
+未知の要素と属性（ルートの `xmlns:xsi` と `xsi:noNamespaceSchemaLocation` は除く）、重複した属性、閉じタグの不一致、部品要素の中の子要素、空の `row`/`column`、テキストノード、DTD、処理命令、属性の単引用符は受け付けない。入れ子は8段まで、要素数は64個まで、ファイルは256 KiB以下とする。エラーにはファイル名と行・列を付ける。
 
 `padding` や `gap` が大きすぎて子に1ピクセルも残らない場合は、`wallpaper > row[1] > week[2]` のように要素の位置を示して失敗する。`compile-layout` はこの確認を1920×1080で行う。`render` と `update` は実際の出力サイズで行う。
 

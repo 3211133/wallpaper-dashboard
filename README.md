@@ -89,6 +89,7 @@ cargo run --release --offline -- render -debug
 - `src/calendar.rs` / `src/clock.rs` — 日付計算・祝日、現在時刻。
 - `src/logging.rs` — JSONL出力、debug表示、ローテーション（複数プロセスが同時に書いても壊れないよう名前付きミューテックスで順番に書く）。
 - `src/sensors.rs` — Bluetooth電池残量とPCの状態を5分ごとに測り、間は `data/sensors-cache.txt` の値を使う。
+- `layouts/` — レイアウトXML（編集する元）、確定版、スキーマ `layout-v2.xsd`。`tools/validate-layout.ps1` でXSD検証できる。
 - `src/layout/` — レイアウトの木構造と領域計算（`mod.rs`）、XMLの解析・検証（`source.rs`）、確定版の読み書き（`compiled.rs`）。
 - `src/data/` — JSON v2の検証（`mod.rs`）、JSON parser（`json.rs`）、天気・ニュース・カレンダー取得（`refresh.rs`）、RSS解析（`rss.rs`）、iCal解析（`ical.rs`）。
 - `src/render/` — 描画の入口（`mod.rs`）と部品ごとの描画：`clock.rs`、`week.rs`、`news.rs`、`battery.rs`、`weather_icon.rs`。`sky.rs`（今日の空）、`system.rs`（PCの状態）。画素バッファは `canvas.rs`、PNG/BMP出力は `output.rs`。

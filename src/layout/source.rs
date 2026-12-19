@@ -79,25 +79,7 @@ pub(crate) fn parse_source(source: &str) -> Result<Layout, String> {
             "expected <wallpaper> root element",
         ));
     }
-    reject_unknown_attributes(
-        &root,
-        &[
-            "version",
-            "background",
-            "panel",
-            "accent",
-            "text",
-            "muted",
-            "saturday",
-            "holiday",
-            "warning",
-            "critical",
-            "font",
-            "inner-padding",
-            "padding",
-            "gap",
-        ],
-    )?;
+    reject_unknown_attributes(&root, allowed_attributes("wallpaper"))?;
     let version = required(&root, "version")?;
     if version.value == "1" {
         return Err(at(
@@ -203,7 +185,7 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
     let name = element.name.as_str();
     let kind = match name {
         "row" | "column" => {
-            reject_unknown_attributes(element, &["weight", "gap", "padding"])?;
+            reject_unknown_attributes(element, allowed_attributes(name))?;
             NodeKind::Stack(Stack {
                 direction: if name == "row" {
                     Direction::Row
@@ -216,14 +198,11 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
             })
         }
         "spacer" => {
-            reject_unknown_attributes(element, &["weight"])?;
+            reject_unknown_attributes(element, allowed_attributes(name))?;
             NodeKind::Spacer
         }
         "system" => {
-            reject_unknown_attributes(
-                element,
-                &["weight", "font-size", "warning-at", "critical-at"],
-            )?;
+            reject_unknown_attributes(element, allowed_attributes(name))?;
             let warning_at = integer_attribute(element, "warning-at", 1, 100)?.unwrap_or(75);
             let critical_at = integer_attribute(element, "critical-at", 1, 100)?.unwrap_or(90);
             if warning_at > critical_at {
@@ -240,10 +219,7 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
             })
         }
         "sky" => {
-            reject_unknown_attributes(
-                element,
-                &["weight", "title", "font-size", "rain-highlight-at"],
-            )?;
+            reject_unknown_attributes(element, allowed_attributes(name))?;
             let title = required(element, "title")?;
             if title.value.trim().is_empty()
                 || title.value.chars().count() > 40
@@ -263,10 +239,7 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
             })
         }
         "battery" => {
-            reject_unknown_attributes(
-                element,
-                &["weight", "font-size", "warning-at", "critical-at"],
-            )?;
+            reject_unknown_attributes(element, allowed_attributes(name))?;
             let warning_at = integer_attribute(element, "warning-at", 0, 100)?.unwrap_or(50);
             let critical_at = integer_attribute(element, "critical-at", 0, 100)?.unwrap_or(20);
             if critical_at > warning_at {
@@ -283,7 +256,7 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
             })
         }
         "clock" => {
-            reject_unknown_attributes(element, &["weight", "style", "date-size", "time-size"])?;
+            reject_unknown_attributes(element, allowed_attributes(name))?;
             let style = match element.attributes.get("style") {
                 None => ClockStyle::Pixel,
                 Some(attribute) => match attribute.value.trim() {
@@ -304,18 +277,7 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
             })
         }
         "week" => {
-            reject_unknown_attributes(
-                element,
-                &[
-                    "weight",
-                    "offset",
-                    "date-size",
-                    "detail-size",
-                    "max-events",
-                    "weather",
-                    "weather-size",
-                ],
-            )?;
+            reject_unknown_attributes(element, allowed_attributes(name))?;
             let offset = integer_attribute(element, "offset", 0, 2)?
                 .ok_or_else(|| missing(element, "offset"))? as u8;
             let default_events = if offset == 0 { 2 } else { 1 };
@@ -349,10 +311,7 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
             })
         }
         "news" => {
-            reject_unknown_attributes(
-                element,
-                &["weight", "title", "font-size", "max-items", "columns"],
-            )?;
+            reject_unknown_attributes(element, allowed_attributes(name))?;
             let title = required(element, "title")?;
             if title.value.trim().is_empty()
                 || title.value.chars().count() > 40
@@ -594,6 +553,48 @@ fn font_face_attribute(element: &XmlElement) -> Result<String, String> {
     Ok(face.to_owned())
 }
 
+/// Attributes each element accepts. layouts/layout-v2.xsd declares the same
+/// names; a test keeps the two in step.
+pub(crate) fn allowed_attributes(element: &str) -> &'static [&'static str] {
+    match element {
+        "wallpaper" => &[
+            "version",
+            "background",
+            "panel",
+            "accent",
+            "text",
+            "muted",
+            "saturday",
+            "holiday",
+            "warning",
+            "critical",
+            "font",
+            "inner-padding",
+            "padding",
+            "gap",
+            "xmlns:xsi",
+            "xsi:noNamespaceSchemaLocation",
+        ],
+        "row" | "column" => &["weight", "gap", "padding"],
+        "spacer" => &["weight"],
+        "system" => &["weight", "font-size", "warning-at", "critical-at"],
+        "sky" => &["weight", "title", "font-size", "rain-highlight-at"],
+        "battery" => &["weight", "font-size", "warning-at", "critical-at"],
+        "clock" => &["weight", "style", "date-size", "time-size"],
+        "week" => &[
+            "weight",
+            "offset",
+            "date-size",
+            "detail-size",
+            "max-events",
+            "weather",
+            "weather-size",
+        ],
+        "news" => &["weight", "title", "font-size", "max-items", "columns"],
+        _ => &[],
+    }
+}
+
 fn required<'a>(element: &'a XmlElement, name: &str) -> Result<&'a Attribute, String> {
     element
         .attributes
@@ -740,7 +741,8 @@ impl XmlParser {
     fn parse_name(&mut self) -> Result<String, String> {
         let mut name = String::new();
         while let Some(character) = self.peek() {
-            if character.is_ascii_alphanumeric() || matches!(character, '-' | '_') {
+            // ':' only for the schema reference (xmlns:xsi, xsi:...).
+            if character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | ':') {
                 name.push(character);
                 self.next();
             } else {
@@ -935,6 +937,50 @@ mod tests {
     }
 
     #[test]
+    fn schema_declares_exactly_the_attributes_the_parser_accepts() {
+        const SCHEMA: &str = include_str!("../../layouts/layout-v2.xsd");
+        let mut checked = 0;
+        for chunk in SCHEMA.split("<xs:complexType name=\"").skip(1) {
+            let (name, rest) = chunk.split_once('"').unwrap();
+            let body = rest.split("</xs:complexType>").next().unwrap();
+            let mut declared: Vec<&str> = body
+                .split("<xs:attribute name=\"")
+                .skip(1)
+                .map(|attribute| attribute.split('"').next().unwrap())
+                .collect();
+            let mut accepted: Vec<&str> = super::allowed_attributes(name)
+                .iter()
+                .copied()
+                // The schema reference itself is XML Schema's, not ours.
+                .filter(|attribute| !attribute.contains(':'))
+                .collect();
+            declared.sort_unstable();
+            accepted.sort_unstable();
+            assert_eq!(declared, accepted, "<{name}> in layout-v2.xsd");
+            checked += 1;
+        }
+        // wallpaper, row, column, spacer and the six components.
+        assert_eq!(checked, 10);
+    }
+
+    #[test]
+    fn the_schema_reference_is_accepted_and_other_prefixes_are_not() {
+        let layout = parse_source(BUNDLED).expect("bundled layout is valid");
+        assert!(BUNDLED.contains("xsi:noNamespaceSchemaLocation=\"layout-v2.xsd\""));
+        let without = BUNDLED
+            .replacen(
+                "xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"",
+                "",
+                1,
+            )
+            .replacen("xsi:noNamespaceSchemaLocation=\"layout-v2.xsd\"", "", 1);
+        assert_eq!(parse_source(&without).unwrap(), layout);
+        let error = parse_source(&BUNDLED.replacen("version=", "xsi:type=\"x\" version=", 1))
+            .expect_err("unknown prefixed attribute");
+        assert!(error.contains("xsi:type"), "{error}");
+    }
+
+    #[test]
     fn appearance_attributes_have_todays_defaults_and_round_trip() {
         let layout = parse_source(BUNDLED).expect("bundled layout is valid");
         assert_eq!(layout.warning, super::DEFAULT_WARNING);
@@ -952,7 +998,10 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(weeks.iter().map(|week| week.0).collect::<Vec<_>>(), [true, true, false]);
+        assert_eq!(
+            weeks.iter().map(|week| week.0).collect::<Vec<_>>(),
+            [true, true, false]
+        );
         assert!(weeks.iter().all(|week| week.1 == week.2));
 
         let custom = BUNDLED
@@ -979,9 +1028,21 @@ mod tests {
         assert_eq!(parse_source(&to_xml(&parsed)).unwrap(), parsed);
 
         for (from, to, message) in [
-            ("font-size=\"2.00%\" />", "font-size=\"2.00%\" warning-at=\"95\" />", "warning-at must not be above"),
-            ("max-events=\"5\" />", "max-events=\"5\" weather=\"yes\" />", "weather must be show or hide"),
-            ("padding=\"3.00%\"", "font=\"\" padding=\"3.00%\"", "font must be a typeface name"),
+            (
+                "font-size=\"2.00%\" />",
+                "font-size=\"2.00%\" warning-at=\"95\" />",
+                "warning-at must not be above",
+            ),
+            (
+                "max-events=\"5\" />",
+                "max-events=\"5\" weather=\"yes\" />",
+                "weather must be show or hide",
+            ),
+            (
+                "padding=\"3.00%\"",
+                "font=\"\" padding=\"3.00%\"",
+                "font must be a typeface name",
+            ),
         ] {
             let error = parse_source(&BUNDLED.replacen(from, to, 1)).expect_err(message);
             assert!(error.contains(message), "{error}");
