@@ -68,3 +68,74 @@ pub fn now_utc_timestamp() -> String {
         system_time.second
     )
 }
+
+/// Minutes east of UTC on this PC right now (540 in Japan).
+pub fn local_utc_offset_minutes() -> i64 {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetLocalTime(system_time: *mut SystemTime);
+        fn GetSystemTime(system_time: *mut SystemTime);
+    }
+
+    let mut local = SystemTime::default();
+    let mut utc = SystemTime::default();
+    // SAFETY: Windows fills the writable SYSTEMTIME structures supplied here.
+    unsafe {
+        GetLocalTime(&mut local);
+        GetSystemTime(&mut utc);
+    }
+    offset_between(&local, &utc)
+}
+
+/// Difference of two readings taken a moment apart, rounded to 15 minutes.
+fn offset_between(local: &SystemTime, utc: &SystemTime) -> i64 {
+    let minutes = |time: &SystemTime| {
+        let (year, month, day) = (
+            i64::from(time.year),
+            i64::from(time.month),
+            i64::from(time.day),
+        );
+        // Days since 1970-01-01 (proleptic Gregorian).
+        let shifted_year = if month <= 2 { year - 1 } else { year };
+        let era = shifted_year.div_euclid(400);
+        let year_of_era = shifted_year - era * 400;
+        let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+        let days = era * 146_097 + year_of_era * 365 + year_of_era / 4 - year_of_era / 100
+            + day_of_year
+            - 719_468;
+        (days * 1440 + i64::from(time.hour) * 60 + i64::from(time.minute)) * 60
+            + i64::from(time.second)
+    };
+    let seconds = minutes(local) - minutes(utc);
+    (seconds as f64 / 900.0).round() as i64 * 15
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{offset_between, SystemTime};
+
+    fn time(day: u16, hour: u16, minute: u16, second: u16) -> SystemTime {
+        SystemTime {
+            year: 2026,
+            month: 12,
+            day,
+            hour,
+            minute,
+            second,
+            ..SystemTime::default()
+        }
+    }
+
+    #[test]
+    fn offset_is_rounded_and_crosses_midnight() {
+        assert_eq!(
+            offset_between(&time(20, 8, 59, 59), &time(19, 23, 59, 58)),
+            540
+        );
+        assert_eq!(offset_between(&time(19, 9, 0, 0), &time(19, 0, 0, 1)), 540);
+        assert_eq!(
+            offset_between(&time(19, 19, 0, 0), &time(20, 0, 0, 0)),
+            -300
+        );
+    }
+}

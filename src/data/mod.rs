@@ -1,3 +1,4 @@
+pub mod ical;
 pub(crate) mod json;
 pub mod refresh;
 pub mod rss;
@@ -375,7 +376,10 @@ mod tests {
             .unwrap()
         };
         assert!(snapshot("2000-01-01T00:00:00Z", 3600).stale);
-        assert!(!snapshot("2000-01-01T00:00:00Z", 0).stale, "0 turns STALE off");
+        assert!(
+            !snapshot("2000-01-01T00:00:00Z", 0).stale,
+            "0 turns STALE off"
+        );
         assert!(!snapshot("2999-01-01T00:00:00Z", 3600).stale);
     }
 

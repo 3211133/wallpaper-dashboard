@@ -98,14 +98,21 @@ pub fn run(args: &[String], logger: &mut Logger) -> AppResult<()> {
             logger.info(
                 "data.refresh.completed",
                 &format!(
-                    "weather_days={} news_items={} output={}",
+                    "weather_days={} news_items={} calendar_events={} output={}",
                     report.weather_days,
                     report.news_items,
+                    report
+                        .calendar_events
+                        .map_or_else(|| "kept".to_owned(), |count| count.to_string()),
                     options.output.display()
                 ),
             )?;
+            let calendar = match report.calendar_events {
+                Some(count) => format!(", {count} calendar event line(s)"),
+                None => String::new(),
+            };
             println!(
-                "Refreshed dashboard data ({} weather day(s), {} headline(s)) to {}",
+                "Refreshed dashboard data ({} weather day(s), {} headline(s){calendar}) to {}",
                 report.weather_days,
                 report.news_items,
                 options.output.display()

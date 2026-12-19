@@ -1,5 +1,6 @@
 use crate::calendar::{current_three_weeks, CalendarDate};
-use crate::clock::{now_local, now_utc_timestamp};
+use crate::clock::{local_utc_offset_minutes, now_local, now_utc_timestamp};
+use crate::data::ical::{self, TimeContext};
 use crate::data::json::{self, array, into_object, number, quote, string, take, JsonValue};
 use crate::data::rss::parse_nhk_rss;
 use crate::data::{parse_data, DaySky, MAX_NEWS_ITEMS};
@@ -18,6 +19,8 @@ pub const DEFAULT_CONFIG: &str = "data-sources.ini";
 pub const DEFAULT_OUTPUT: &str = "data/calendar-dashboard-data-v2.json";
 pub const DEFAULT_SCHEDULE_TIME: &str = "06:00";
 const MAX_API_RESPONSE_BYTES: usize = 1_048_576;
+/// A calendar export holds every past event too, so it can be large.
+const MAX_CALENDAR_BYTES: usize = 16 * 1_048_576;
 const FORECAST_DAYS: usize = 16;
 const DISPLAY_DAYS: i32 = 21;
 /// Weather is shown for this week and next week only; the week after is
@@ -53,12 +56,18 @@ pub struct DataSourceSettings {
     pub latitude: f64,
     pub longitude: f64,
     pub timezone: String,
+    /// Secret iCal addresses (e.g. Google Calendar). Empty: events are kept
+    /// as they are in the output file.
+    pub calendar_urls: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RefreshReport {
     pub weather_days: usize,
     pub news_items: usize,
+    /// Event lines written from the calendars, or `None` when no calendar is
+    /// configured or reading one failed (the previous events were kept).
+    pub calendar_events: Option<usize>,
 }
 
 pub fn read_settings(path: &Path) -> AppResult<DataSourceSettings> {
@@ -69,6 +78,7 @@ pub fn read_settings(path: &Path) -> AppResult<DataSourceSettings> {
 
 pub fn parse_settings(input: &str) -> AppResult<DataSourceSettings> {
     let mut values = BTreeMap::new();
+    let mut calendar_urls = Vec::new();
     for (line_index, line) in input.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -79,6 +89,17 @@ pub fn parse_settings(input: &str) -> AppResult<DataSourceSettings> {
             .ok_or_else(|| format!("settings line {} must use key=value", line_index + 1))?;
         let key = key.trim();
         let value = value.trim();
+        if key == "calendar_ics_url" {
+            if !value.starts_with("https://") || value.len() > 2048 {
+                return Err(format!(
+                    "settings line {}: calendar_ics_url must be an https:// address",
+                    line_index + 1
+                )
+                .into());
+            }
+            calendar_urls.push(value.to_owned());
+            continue;
+        }
         if !matches!(key, "latitude" | "longitude" | "timezone") {
             return Err(format!("unknown data source setting '{key}'").into());
         }
@@ -116,6 +137,7 @@ pub fn parse_settings(input: &str) -> AppResult<DataSourceSettings> {
         latitude,
         longitude,
         timezone,
+        calendar_urls,
     })
 }
 
@@ -127,7 +149,7 @@ pub fn refresh(
     let settings = read_settings(config_path)?;
 
     logger.debug("weather.fetch.started", "source=open-meteo")?;
-    let weather_response = curl_get(&weather_url(&settings))?;
+    let weather_response = curl_get(&weather_url(&settings), MAX_API_RESPONSE_BYTES)?;
     let weather_days = parse_weather_response(&weather_response)?;
     logger.debug(
         "weather.fetch.completed",
@@ -135,10 +157,12 @@ pub fn refresh(
     )?;
 
     logger.debug("news.fetch.started", "source=nhk-rss feed=top")?;
-    let top_headlines = parse_nhk_rss(&curl_get(NEWS_FEED_URL)?)?;
+    let top_headlines = parse_nhk_rss(&curl_get(NEWS_FEED_URL, MAX_API_RESPONSE_BYTES)?)?;
     let mut category_headlines = Vec::new();
     for (label, url) in SUPPLEMENTAL_NEWS_FEEDS {
-        match curl_get(url).and_then(|response| Ok(parse_nhk_rss(&response)?)) {
+        match curl_get(url, MAX_API_RESPONSE_BYTES)
+            .and_then(|response| Ok(parse_nhk_rss(&response)?))
+        {
             Ok(headlines) => category_headlines.push(headlines),
             Err(error) => {
                 logger.info("news.fetch.skipped", &format!("feed={label} error={error}"))?
@@ -157,23 +181,84 @@ pub fn refresh(
     )?;
 
     let now = now_local();
+    let today = CalendarDate {
+        year: now.year,
+        month: now.month as u8,
+        day: now.day as u8,
+    };
+    let calendar_events = if settings.calendar_urls.is_empty() {
+        None
+    } else {
+        match read_calendars(&settings, today, logger) {
+            Ok(events) => Some(events),
+            Err(error) => {
+                // The address is secret: log only the error, never the URL.
+                logger.error(
+                    "calendar.fetch.failed",
+                    &format!("kept_previous_events=true error={error}"),
+                )?;
+                None
+            }
+        }
+    };
     let report = merge_and_write(
         &weather_response,
         &headlines,
+        calendar_events.as_ref(),
         output_path,
-        CalendarDate {
-            year: now.year,
-            month: now.month as u8,
-            day: now.day as u8,
-        },
+        today,
         &now_utc_timestamp(),
     )?;
     Ok(report)
 }
 
-fn curl_get(url: &str) -> AppResult<String> {
+/// Event lines for the 21 days on screen, from every configured calendar.
+/// Fails as a whole if any calendar cannot be read, so a half-read set never
+/// replaces the events already shown.
+fn read_calendars(
+    settings: &DataSourceSettings,
+    today: CalendarDate,
+    logger: &mut Logger,
+) -> AppResult<HashMap<CalendarDate, Vec<String>>> {
+    let mut feeds = Vec::with_capacity(settings.calendar_urls.len());
+    for (index, url) in settings.calendar_urls.iter().enumerate() {
+        logger.debug("calendar.fetch.started", &format!("calendar={}", index + 1))?;
+        feeds.push(
+            curl_get(url, MAX_CALENDAR_BYTES)
+                .map_err(|error| format!("calendar {}: {error}", index + 1))?,
+        );
+    }
+    let window = current_three_weeks(today);
+    let context = TimeContext {
+        local_offset_minutes: local_utc_offset_minutes(),
+        local_timezone: settings.timezone.clone(),
+    };
+    let (events, report) = ical::events_by_day(&feeds, window[0], window[20], &context)?;
+    logger.debug(
+        "calendar.fetch.completed",
+        &format!(
+            "calendars={} occurrences={} days={} unsupported_rules={}",
+            feeds.len(),
+            report.shown,
+            events.len(),
+            report.skipped_unsupported
+        ),
+    )?;
+    if report.skipped_unsupported > 0 {
+        logger.info(
+            "calendar.rules.skipped",
+            &format!(
+                "unsupported_recurring_events={}",
+                report.skipped_unsupported
+            ),
+        )?;
+    }
+    Ok(events)
+}
+
+fn curl_get(url: &str, max_bytes: usize) -> AppResult<String> {
     let config = format!(
-        "url = \"{}\"\nsilent\nshow-error\nfail\nmax-time = 30\nmax-filesize = {MAX_API_RESPONSE_BYTES}\n",
+        "url = \"{}\"\nsilent\nshow-error\nfail\nmax-time = 30\nmax-filesize = {max_bytes}\n",
         curl_config_escape(url)
     );
     let mut child = Command::new("curl.exe")
@@ -195,8 +280,8 @@ fn curl_get(url: &str) -> AppResult<String> {
         )
         .into());
     }
-    if output.stdout.len() > MAX_API_RESPONSE_BYTES {
-        return Err("HTTPS response exceeded the 1 MiB limit".into());
+    if output.stdout.len() > max_bytes {
+        return Err(format!("HTTPS response exceeded the {max_bytes}-byte limit").into());
     }
     String::from_utf8(output.stdout).map_err(|_| "HTTPS response was not UTF-8".into())
 }
@@ -418,6 +503,7 @@ pub fn combine_headlines(top: &[String], categories: &[Vec<String>], limit: usiz
 pub fn merge_and_write(
     weather_response: &str,
     headlines: &[String],
+    calendar_events: Option<&HashMap<CalendarDate, Vec<String>>>,
     output_path: &Path,
     today: CalendarDate,
     generated_at: &str,
@@ -430,6 +516,7 @@ pub fn merge_and_write(
         &skies,
         headlines,
         &existing,
+        calendar_events,
         today,
         generated_at,
     );
@@ -438,6 +525,7 @@ pub fn merge_and_write(
     Ok(RefreshReport {
         weather_days: forecasts.len(),
         news_items: headlines.len(),
+        calendar_events: calendar_events.map(|days| days.values().map(Vec::len).sum()),
     })
 }
 
@@ -476,6 +564,7 @@ fn build_calendar_json(
     skies: &HashMap<CalendarDate, DaySky>,
     headlines: &[String],
     existing: &HashMap<CalendarDate, ExistingDay>,
+    calendar_events: Option<&HashMap<CalendarDate, Vec<String>>>,
     today: CalendarDate,
     generated_at: &str,
 ) -> String {
@@ -504,13 +593,17 @@ fn build_calendar_json(
             }
             .map(|sky| format!(",\"sky\":{}", sky.to_json()))
             .unwrap_or_default();
-            let events = previous
-                .map(|day| day.events.as_slice())
-                .unwrap_or(&[])
-                .iter()
-                .map(|event| quote(event))
-                .collect::<Vec<_>>()
-                .join(",");
+            // A read calendar is the whole truth for the days on screen;
+            // without one, the events already in the file stay.
+            let events = match calendar_events {
+                Some(calendar) => calendar.get(&date).map(Vec::as_slice),
+                None => previous.map(|day| day.events.as_slice()),
+            }
+            .unwrap_or(&[])
+            .iter()
+            .map(|event| quote(event))
+            .collect::<Vec<_>>()
+            .join(",");
             format!(
                 "{{\"date\":{},\"weather\":{},\"events\":[{}]{}}}",
                 quote(&date.iso_label()),
@@ -577,6 +670,7 @@ mod tests {
     use crate::calendar::CalendarDate;
     use crate::data::parse_data;
     use crate::data::rss::parse_nhk_rss;
+    use std::collections::HashMap;
     use std::fs;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -623,7 +717,7 @@ mod tests {
             month: 12,
             day: 16,
         };
-        merge_and_write(response, &[], &path, today, "2026-12-16T00:00:00Z").unwrap();
+        merge_and_write(response, &[], None, &path, today, "2026-12-16T00:00:00Z").unwrap();
         let data = parse_data(&fs::read_to_string(&path).unwrap()).unwrap();
         let _ = fs::remove_file(&path);
         let sky = |day: u8| {
@@ -675,6 +769,65 @@ mod tests {
     }
 
     #[test]
+    fn settings_accept_several_https_calendar_addresses() {
+        let base = "latitude=35.6812\nlongitude=139.7671\ntimezone=Asia/Tokyo\n";
+        let settings = parse_settings(&format!(
+            "{base}calendar_ics_url=https://example.com/a.ics\ncalendar_ics_url=https://example.com/b.ics\n"
+        ))
+        .unwrap();
+        assert_eq!(
+            settings.calendar_urls,
+            vec!["https://example.com/a.ics", "https://example.com/b.ics"]
+        );
+        assert!(parse_settings(base).unwrap().calendar_urls.is_empty());
+        assert!(parse_settings(&format!(
+            "{base}calendar_ics_url=http://example.com/a.ics\n"
+        ))
+        .is_err());
+    }
+
+    #[test]
+    fn a_read_calendar_replaces_the_events_on_screen() {
+        let path = temporary_path("calendar");
+        fs::write(
+            &path,
+            include_str!("../../examples/calendar-dashboard-data-v2.json"),
+        )
+        .unwrap();
+        let today = CalendarDate {
+            year: 2026,
+            month: 12,
+            day: 15,
+        };
+        let mut events = HashMap::new();
+        events.insert(today, vec!["10:00 カレンダーの予定".to_owned()]);
+        let report = merge_and_write(
+            WEATHER_FIXTURE,
+            &[],
+            Some(&events),
+            &path,
+            today,
+            "2026-12-15T00:00:00Z",
+        )
+        .unwrap();
+        let calendar = parse_data(&fs::read_to_string(&path).unwrap()).unwrap();
+        let _ = fs::remove_file(&path);
+        let events_on = |date: CalendarDate| {
+            calendar
+                .days
+                .iter()
+                .find(|day| day.date == date)
+                .unwrap()
+                .events
+                .clone()
+        };
+        assert_eq!(events_on(today), vec!["10:00 カレンダーの予定"]);
+        // The example had an event on 12/14; the calendar has none there.
+        assert!(events_on(today.add_days(-1)).is_empty());
+        assert_eq!(report.calendar_events, Some(1));
+    }
+
+    #[test]
     fn merge_preserves_events_adds_attribution_and_leaves_out_forecast_gap() {
         let path = temporary_path("merge");
         fs::write(
@@ -691,6 +844,7 @@ mod tests {
         let report = merge_and_write(
             WEATHER_FIXTURE,
             &headlines,
+            None,
             &path,
             today,
             "2026-12-15T00:00:00Z",
@@ -771,6 +925,7 @@ mod tests {
         merge_and_write(
             &weather(&["2026-12-14", "2026-12-27"]),
             &news,
+            None,
             &path,
             date(12, 14),
             "2026-12-14T00:00:00Z",
@@ -779,6 +934,7 @@ mod tests {
         merge_and_write(
             &weather(&["2026-12-16"]),
             &news,
+            None,
             &path,
             date(12, 16),
             "2026-12-16T00:00:00Z",
@@ -811,6 +967,7 @@ mod tests {
         let result = merge_and_write(
             "{",
             &["見出し".to_owned()],
+            None,
             &path,
             CalendarDate {
                 year: 2026,

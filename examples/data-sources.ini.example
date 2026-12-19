@@ -3,3 +3,9 @@
 latitude=
 longitude=
 timezone=Asia/Tokyo
+
+# Optional: show events from Google Calendar (or any iCal feed).
+# In Google Calendar: Settings > your calendar > "Secret address in iCal format".
+# The address works without a password, so keep this file private (it is in .gitignore).
+# Repeat the line for more calendars.
+# calendar_ics_url=https://calendar.google.com/calendar/ical/.../private-.../basic.ics

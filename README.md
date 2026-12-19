@@ -44,11 +44,11 @@ JSONのカレンダーサンプルを表示する場合は次を実行します�
 cargo run --release --offline -- render --data examples/calendar-dashboard-data-v2.json
 ```
 
-カレンダー画面のJSON v2は [docs/calendar-data-v2.md](docs/calendar-data-v2.md)、天気・ニュースの取得は [docs/weather-news-refresh-v1.md](docs/weather-news-refresh-v1.md) を参照してください。`refresh-data` と日次タスク管理コマンドを実装済みです。天気は来週分まで、ニュースはNHK RSSの見出しを最大20件取得します。ニュース取得にAPIキーは不要です。
+カレンダー画面のJSON v2は [docs/calendar-data-v2.md](docs/calendar-data-v2.md)、天気・ニュースの取得は [docs/weather-news-refresh-v1.md](docs/weather-news-refresh-v1.md)、Googleカレンダーの予定の取り込みは [docs/google-calendar-ical-v1.md](docs/google-calendar-ical-v1.md) を参照してください。`refresh-data` と日次タスク管理コマンドを実装済みです。天気は来週分まで、ニュースはNHK RSSの見出しを最大20件取得します。ニュース取得にAPIキーは不要です。
 
 ### 天気・ニュースの日次取得
 
-`examples/data-sources.ini.example` を `data-sources.ini` へコピーし、緯度・経度・タイムゾーンを設定します。ニュースはNHKの公開RSSを取得するため、APIキーや追加のユーザー登録は不要です。
+`examples/data-sources.ini.example` を `data-sources.ini` へコピーし、緯度・経度・タイムゾーンを設定します。ニュースはNHKの公開RSSを取得するため、APIキーや追加のユーザー登録は不要です。Googleカレンダーの予定を出すときは、同じファイルに `calendar_ics_url=`（iCal形式の非公開URL）を足します。
 
 ```powershell
 cargo run --release --offline -- refresh-data
@@ -90,7 +90,7 @@ cargo run --release --offline -- render -debug
 - `src/logging.rs` — JSONL出力、debug表示、ローテーション（複数プロセスが同時に書いても壊れないよう名前付きミューテックスで順番に書く）。
 - `src/sensors.rs` — Bluetooth電池残量とPCの状態を5分ごとに測り、間は `data/sensors-cache.txt` の値を使う。
 - `src/layout/` — レイアウトの木構造と領域計算（`mod.rs`）、XMLの解析・検証（`source.rs`）、確定版の読み書き（`compiled.rs`）。
-- `src/data/` — JSON v2の検証（`mod.rs`）、JSON parser（`json.rs`）、天気・ニュース取得（`refresh.rs`）、RSS解析（`rss.rs`）。
+- `src/data/` — JSON v2の検証（`mod.rs`）、JSON parser（`json.rs`）、天気・ニュース・カレンダー取得（`refresh.rs`）、RSS解析（`rss.rs`）、iCal解析（`ical.rs`）。
 - `src/render/` — 描画の入口（`mod.rs`）と部品ごとの描画：`clock.rs`、`week.rs`、`news.rs`、`battery.rs`、`weather_icon.rs`。`sky.rs`（今日の空）、`system.rs`（PCの状態）。画素バッファは `canvas.rs`、PNG/BMP出力は `output.rs`。
 - `src/platform/` — Windows API：壁紙、タスクスケジューラ、Bluetooth電池残量、CPU・メモリ・ディスク、GDI文字描画。
 - `src/bin/hidden-launcher.rs` — 定期タスクが起動する小さな実行ファイル。本体を画面なしで起動し、終了コードを返す（VBScriptの代わり）。
@@ -98,7 +98,7 @@ cargo run --release --offline -- render -debug
 
 ## 現在の範囲
 
-カレンダー画面は [XMLレイアウト](layouts/calendar-dashboard.xml) を `compile-layout` で確定してから描画します。ローカルJSON v2を使い、同梱のDotGothic16（無ければYu Gothic UI）で日本語を描きます。天気とNHKニュースRSSの取得を実装し、Task Schedulerへ1時間ごとのデータ更新と1分ごとの壁紙反映を登録済みです。外部カレンダー連携、任意フォント選択、個別モニター指定、静的背景画像キャッシュは未実装です。
+カレンダー画面は [XMLレイアウト](layouts/calendar-dashboard.xml) を `compile-layout` で確定してから描画します。ローカルJSON v2を使い、同梱のDotGothic16（無ければYu Gothic UI）で日本語を描きます。天気とNHKニュースRSS、GoogleカレンダーのiCalの取得を実装し、Task Schedulerへ1時間ごとのデータ更新と1分ごとの壁紙反映を登録済みです。任意フォント選択、個別モニター指定、静的背景画像キャッシュは未実装です。
 
 ## ライセンス
 
