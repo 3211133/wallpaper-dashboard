@@ -2,7 +2,47 @@
 
 Windows用の壁紙ダッシュボードです。編集可能なXMLレイアウトと設定・JSONデータから壁紙のPNGを生成します。外部クレートはPNG出力の `png` だけで、ほかはRust標準ライブラリで書いています。
 
-## はじめに
+## リリース版を使う（ビルド不要）
+
+[Releases](https://github.com/3211133/wallpaper-dashboard/releases) から `wallpaper-dashboard-<版>-windows-x64.zip` を取り、置きっぱなしにできるフォルダーへ展開します。定期タスクは展開したフォルダーと中の実行ファイルを指すので、登録後は移動しないでください。そのフォルダーでPowerShellを開いて次を実行します。
+
+```powershell
+.\wallpaper-dashboard.exe init
+```
+
+```powershell
+Copy-Item examples\data-sources.ini.example data-sources.ini
+```
+
+`data-sources.ini` に緯度・経度（必要ならGoogleカレンダーのiCal URL）を書いてから、データを取り、2つの定期タスクを登録します。
+
+```powershell
+.\wallpaper-dashboard.exe refresh-data
+```
+
+```powershell
+.\wallpaper-dashboard.exe install-data-schedule --at 02:00 --interval-hours 1
+```
+
+```powershell
+.\wallpaper-dashboard.exe install-schedule --data data/calendar-dashboard-data-v2.json --interval-minutes 1
+```
+
+署名していない実行ファイルのため、初回にSmartScreenの警告が出ることがあります。以下の `cargo run --release --offline --` は、リリース版では `.\wallpaper-dashboard.exe` に読み替えます。
+
+### リリースの作り方
+
+`Cargo.toml` の `version` を上げてコミットし、同じ版のタグをプッシュします。GitHub Actions（[.github/workflows/release.yml](.github/workflows/release.yml)）がそのタグのソースをWindowsでテスト・ビルドし、zipを付けたリリースを公開します。タグと `version` が合わないと失敗します。zipの中身は [tools/package-release.ps1](tools/package-release.ps1) が決め、`cargo build --release` の後に手元で実行しても同じzipが `dist\` にできます。
+
+```powershell
+git tag v0.1.0
+```
+
+```powershell
+git push origin v0.1.0
+```
+
+## ソースからビルドする
 
 最初のビルドだけはクレートの取得にネットワークが要ります（`cargo fetch`）。以後は `--offline` で動きます。
 
