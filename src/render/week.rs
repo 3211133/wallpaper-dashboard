@@ -234,8 +234,8 @@ fn draw_weather_corner(
         icon_size,
         icon,
     );
-    // "12° / 7°" -> "12°/7°" in the bitmap digits the dates use, about as
-    // tall as the detail text, a size smaller if it would not fit.
+    // "12° / 7°" -> "12°/7°" in the bitmap digits the dates use, a size
+    // smaller if it would not fit.
     let temperatures: String = weather
         .split_once(char::is_whitespace)
         .map(|(_, rest)| rest)
@@ -247,7 +247,8 @@ fn draw_weather_corner(
     // May reach a little into the cell padding, so "-2°/-5°" keeps its size
     // in the small cells.
     let room = right - (x - 4);
-    let mut scale = ((font_height + 3) / 7).max(1);
+    // About 1.2 times the detail text: 3 in this week's cells, 2 below.
+    let mut scale = ((font_height * 6 + 17) / 35).max(1);
     while scale > 1 && Canvas::text_width(&temperatures, scale) > room {
         scale -= 1;
     }
