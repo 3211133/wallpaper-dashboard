@@ -28,11 +28,32 @@ Copy-Item examples\data-sources.ini.example data-sources.ini
 .\wallpaper-dashboard.exe install-schedule --data data/calendar-dashboard-data-v2.json --interval-minutes 1
 ```
 
-署名していない実行ファイルのため、初回にSmartScreenの警告が出ることがあります。以下の `cargo run --release --offline --` は、リリース版では `.\wallpaper-dashboard.exe` に読み替えます。
+署名していない実行ファイルのため、初回にSmartScreenの警告が出ることがあります。代わりに、zipがこのリポジトリのGitHub Actionsでビルドされたことを次の方法で確かめられます。
+
+- 出どころの証明（要 [GitHub CLI](https://cli.github.com/)）：成功すると、ビルドしたワークフローとコミットが表示されます。
+
+  ```powershell
+  gh attestation verify wallpaper-dashboard-<版>-windows-x64.zip --repo 3211133/wallpaper-dashboard
+  ```
+
+- 指紋の照合：表示された値が、リリースに添付した `SHA256SUMS.txt` の値と同じなら、zipは公開時から変わっていません。
+
+  ```powershell
+  (Get-FileHash wallpaper-dashboard-<版>-windows-x64.zip -Algorithm SHA256).Hash
+  ```
+
+以下の `cargo run --release --offline --` は、リリース版では `.\wallpaper-dashboard.exe` に読み替えます。
 
 ### リリースの作り方
 
-`Cargo.toml` の `version` を上げてコミットし、同じ版のタグをプッシュします。GitHub Actions（[.github/workflows/release.yml](.github/workflows/release.yml)）がそのタグのソースをWindowsでテスト・ビルドし、zipを付けたリリースを公開します。タグと `version` が合わないと失敗します。zipの中身は [tools/package-release.ps1](tools/package-release.ps1) が決め、`cargo build --release` の後に手元で実行しても同じzipが `dist\` にできます。
+`Cargo.toml` の `version` を上げてコミットし、同じ版のタグをプッシュします。GitHub Actions（[.github/workflows/release.yml](.github/workflows/release.yml)）がそのタグのソースをWindowsでテスト・ビルドし、zipを付けたリリースを公開します。タグと `version` が合わないとき、タグを付けたコミットがまだmainに入っていないとき、依存クレートに既知の脆弱性があるときは失敗します。
+
+配布物を守るための仕組み：
+
+- ビルドは読み取り専用の権限で動かし、リリースを作る権限は、クレートのコードを動かさない最後の段階だけに渡します。依存クレートのビルド処理が乗っ取られても、リリースは書き換えられません。
+- zipには出どころの証明（GitHubのartifact attestation）と `SHA256SUMS.txt` を付けます。
+- 使うGitHub Actionsはコミットの固定ID（SHA）で指定し、Dependabotが更新します。
+- 依存クレートは [deny.toml](deny.toml) の規則（既知の脆弱性、取り下げ済みの版、ライセンス、取得元はcrates.ioのみ）で、プルリクエストごと・毎週・リリース前に `cargo-deny` で検査します。zipの中身は [tools/package-release.ps1](tools/package-release.ps1) が決め、`cargo build --release` の後に手元で実行しても同じzipが `dist\` にできます。
 
 ```powershell
 git tag v0.1.0

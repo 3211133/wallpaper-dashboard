@@ -1,0 +1,29 @@
+# cargo-deny rules, checked by the "deny" job in CI and before every release.
+# https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+# Only what is built for the release target counts.
+targets = ["x86_64-pc-windows-msvc"]
+
+[advisories]
+# Any RustSec advisory for a locked crate fails: vulnerable, unsound or
+# unmaintained. If one has to be accepted, list its ID in `ignore` with why.
+yanked = "deny"
+ignore = []
+
+[licenses]
+# Licenses of the crates in Cargo.lock today; a new one needs a deliberate
+# addition here.
+allow = ["MIT", "Apache-2.0", "Zlib", "0BSD"]
+confidence-threshold = 0.9
+
+[bans]
+# png currently pulls in two versions of miniz_oxide; that is not a risk.
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+# crates.io only: no other registries, no git dependencies.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
