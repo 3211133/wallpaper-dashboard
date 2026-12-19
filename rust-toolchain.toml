@@ -1,0 +1,5 @@
+# The same Rust here and in CI, so a new compiler or lint never breaks a
+# pull request by surprise. Raise it on purpose.
+[toolchain]
+channel = "1.97.1"
+components = ["clippy", "rustfmt"]

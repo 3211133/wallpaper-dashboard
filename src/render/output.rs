@@ -78,7 +78,8 @@ fn write_bmp(canvas: &Canvas, temp_path: &Path) -> AppResult<()> {
     let padding = vec![0; row_size - canvas.width as usize * 3];
     for y in (0..canvas.height as usize).rev() {
         let start = y * canvas.width as usize * 3;
-        for pixel in canvas.pixels[start..start + canvas.width as usize * 3].chunks_exact(3) {
+        let (row, _) = canvas.pixels[start..start + canvas.width as usize * 3].as_chunks::<3>();
+        for pixel in row {
             writer.write_all(&[pixel[2], pixel[1], pixel[0]])?;
         }
         writer.write_all(&padding)?;

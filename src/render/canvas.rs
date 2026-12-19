@@ -16,8 +16,8 @@ pub(super) struct Canvas {
 impl Canvas {
     pub(super) fn new(width: u32, height: u32, color: [u8; 3]) -> Self {
         let mut pixels = vec![0; width as usize * height as usize * 3];
-        for pixel in pixels.chunks_exact_mut(3) {
-            pixel.copy_from_slice(&color);
+        for pixel in pixels.as_chunks_mut::<3>().0 {
+            *pixel = color;
         }
         Self {
             width,
