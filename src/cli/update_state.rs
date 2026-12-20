@@ -280,6 +280,17 @@ mod bluetooth_battery_fingerprint_tests {
     }
 
     #[test]
+    fn another_monitor_or_resolution_invalidates_update_fingerprint() {
+        let mut inputs = inputs("ヘッドホン", 75);
+        let first = update_fingerprint(&inputs, Some("monitor-a"));
+        assert_ne!(first, update_fingerprint(&inputs, Some("monitor-b")));
+        assert_ne!(first, update_fingerprint(&inputs, None));
+        inputs.config.width = 3840;
+        inputs.config.height = 2160;
+        assert_ne!(first, update_fingerprint(&inputs, Some("monitor-a")));
+    }
+
+    #[test]
     fn battery_percentage_change_invalidates_update_fingerprint() {
         assert_ne!(
             update_fingerprint(&inputs("ヘッドホン", 75), None),
