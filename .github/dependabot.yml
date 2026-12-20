@@ -1,0 +1,13 @@
+# Weekly pull requests for newer crates (png and what it pulls in) and
+# GitHub Actions; security advisories open them right away. Each one runs
+# CI like any other pull request.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
