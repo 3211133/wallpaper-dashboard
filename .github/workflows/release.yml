@@ -1,7 +1,12 @@
-# Builds the tagged source on Windows and publishes it as a GitHub Release.
-#   git tag v0.1.0 && git push origin v0.1.0
-# The tag must match the version in Cargo.toml (v + version), and the tagged
-# commit must already be on main (so it went through a reviewed, tested PR).
+# Builds main on Windows and publishes it as a GitHub Release.
+#
+# Usual way: Actions > release > Run workflow on main, choosing patch, minor
+# or major. The next version is worked out from the highest vX.Y.Z tag, and
+# the tag is created on the released commit when the release is published.
+# Pushing a vX.Y.Z tag yourself still works and releases that version.
+# Either way the version is written into Cargo.toml for the build only
+# (tools/release-version.ps1); nobody bumps it by hand. The released commit
+# must be on main (so it went through a reviewed, tested PR).
 #
 # Why it is split into jobs:
 # - build compiles third-party crates, whose build scripts can run any code.
@@ -15,39 +20,65 @@ name: release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version to raise
+        type: choice
+        options: [patch, minor, major]
+        default: patch
 
 permissions: {}
+
+# Two runs at once could pick the same next version.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: windows-latest
     permissions:
       contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
     defaults:
       run:
         shell: pwsh
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # main's history, for the check below
+          fetch-depth: 0 # main's history and every tag, for the steps below
           persist-credentials: false
 
-      - name: Check the tag against Cargo.toml
+      - name: Work out the version
         id: version
+        env:
+          BUMP: ${{ inputs.bump }}
         run: |
-          $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' |
-            Select-Object -First 1).Matches[0].Groups[1].Value
-          if ("v$version" -ne $env:GITHUB_REF_NAME) {
-            throw "tag $env:GITHUB_REF_NAME does not match Cargo.toml version $version"
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            if ($env:GITHUB_REF -ne 'refs/heads/main') {
+              throw "run the release from main, not $env:GITHUB_REF"
+            }
+            $version = .\tools\release-version.ps1 -Next $env:BUMP
+            if (git tag --list "v$version") { throw "tag v$version already exists" }
+          } else {
+            $version = .\tools\release-version.ps1 -FromTag $env:GITHUB_REF_NAME
           }
           "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=v$version" >> $env:GITHUB_OUTPUT
+          "Releasing v$version from $env:GITHUB_SHA"
 
-      - name: Check that the tagged commit is on main
+      - name: Check that the released commit is on main
         run: |
           git merge-base --is-ancestor $env:GITHUB_SHA origin/main
           if ($LASTEXITCODE -ne 0) {
-            throw "$env:GITHUB_REF_NAME ($env:GITHUB_SHA) is not on main; merge it through a pull request first"
+            throw "$env:GITHUB_SHA is not on main; merge it through a pull request first"
           }
+
+      - name: Write the version into Cargo.toml
+        run: .\tools\release-version.ps1 -Apply '${{ steps.version.outputs.version }}'
 
       - name: Clippy
         run: cargo clippy --all-targets --locked -- -D warnings
@@ -104,12 +135,20 @@ jobs:
         with:
           subject-path: dist/*.zip
 
+      # A pushed tag must already exist; from the button, the release creates
+      # the tag on the exact commit that was built.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS.txt
-          --repo "$GITHUB_REPOSITORY"
-          --title "wallpaper-dashboard $GITHUB_REF_NAME"
-          --generate-notes
-          --verify-tag
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            tag_option=(--target "$GITHUB_SHA")
+          else
+            tag_option=(--verify-tag)
+          fi
+          gh release create "$TAG" dist/*.zip dist/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "wallpaper-dashboard $TAG" \
+            --generate-notes \
+            "${tag_option[@]}"
