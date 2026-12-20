@@ -1,7 +1,7 @@
 use super::{DEFAULT_CONFIG, DEFAULT_LAYOUT_IR, DEFAULT_LAYOUT_SOURCE, DEFAULT_OUTPUT};
 use crate::data::refresh;
-use std::error::Error;
 use crate::paths::HOME_VARIABLE;
+use std::error::Error;
 use std::path::PathBuf;
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
@@ -243,7 +243,13 @@ mod tests {
 
     #[test]
     fn intervals_stay_inside_their_ranges() {
-        for (value, ok) in [("1", true), ("1440", true), ("0", false), ("1441", false), ("x", false)] {
+        for (value, ok) in [
+            ("1", true),
+            ("1440", true),
+            ("0", false),
+            ("1441", false),
+            ("x", false),
+        ] {
             assert_eq!(
                 parse_schedule_options(&args(&["--interval-minutes", value])).is_ok(),
                 ok,

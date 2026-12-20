@@ -43,5 +43,5 @@ calendar_ics_url=https://calendar.google.com/calendar/ical/.../private-.../basic
 ## 実装
 
 - `src/data/ical.rs`：iCalの解析、繰り返しの展開、日ごとの行づくり。単体テストあり。
-- `src/data/refresh.rs`：設定 `calendar_ics_url` の読み込み、取得、JSONへの反映。
+- `src/data/refresh/`：設定 `calendar_ics_url` の読み込み（`settings.rs`）、取得（`mod.rs`・`fetch.rs`）、JSONへの反映（`output.rs`）。
 - `src/clock.rs`：`local_utc_offset_minutes()`（PCの時差）。

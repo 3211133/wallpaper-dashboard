@@ -229,7 +229,9 @@ mod desktop_wallpaper {
             return String::new();
         }
         // SAFETY: the caller passes a nul-terminated string from the API.
-        let length = (0..).take_while(|&index| unsafe { *text.add(index) } != 0).count();
+        let length = (0..)
+            .take_while(|&index| unsafe { *text.add(index) } != 0)
+            .count();
         // SAFETY: `length` code units were just read from this allocation.
         let value = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, length) });
         // SAFETY: the API allocated the string with the COM task allocator.
@@ -283,16 +285,23 @@ mod desktop_wallpaper {
             for index in 0..count {
                 let mut raw = ptr::null_mut();
                 // SAFETY: valid object, index below the count, out-pointer.
-                let result =
-                    unsafe { (self.vtbl().get_monitor_device_path_at)(self.object, index, &mut raw) };
+                let result = unsafe {
+                    (self.vtbl().get_monitor_device_path_at)(self.object, index, &mut raw)
+                };
                 // SAFETY: the string (if any) is ours to free.
                 let id = unsafe { take_string(raw) };
                 check(result, "GetMonitorDevicePathAt")?;
                 let id_wide = wide(&id);
-                let mut rect = Rect { left: 0, top: 0, right: 0, bottom: 0 };
+                let mut rect = Rect {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                };
                 // SAFETY: valid object, nul-terminated id, out-pointer.
-                let result =
-                    unsafe { (self.vtbl().get_monitor_rect)(self.object, id_wide.as_ptr(), &mut rect) };
+                let result = unsafe {
+                    (self.vtbl().get_monitor_rect)(self.object, id_wide.as_ptr(), &mut rect)
+                };
                 // A monitor the shell remembers but that is switched off has
                 // no rectangle; it gets no wallpaper of its own.
                 if result < 0 || rect.right <= rect.left || rect.bottom <= rect.top {

@@ -186,7 +186,10 @@ pub(super) fn update_is_current(
         .eq_ignore_ascii_case(&plain_path(&output_path).to_string_lossy()))
 }
 
-pub(super) fn write_update_state(output_path: &std::path::Path, fingerprint: &str) -> AppResult<()> {
+pub(super) fn write_update_state(
+    output_path: &std::path::Path,
+    fingerprint: &str,
+) -> AppResult<()> {
     let output_path = fs::canonicalize(output_path)?;
     let metadata = fs::metadata(&output_path)?;
     let state = format!(
@@ -260,10 +263,8 @@ mod bluetooth_battery_fingerprint_tests {
 
     #[test]
     fn a_missing_or_stale_state_file_means_not_current() {
-        let directory = std::env::temp_dir().join(format!(
-            "wallpaper-dashboard-state-{}",
-            std::process::id()
-        ));
+        let directory =
+            std::env::temp_dir().join(format!("wallpaper-dashboard-state-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let output = directory.join("wallpaper.png");
         std::fs::write(&output, b"png").unwrap();

@@ -119,8 +119,11 @@ impl LogLock {
         use std::ffi::c_void;
         #[link(name = "kernel32")]
         unsafe extern "system" {
-            fn CreateMutexW(attributes: *mut c_void, initial_owner: i32, name: *const u16)
-                -> *mut c_void;
+            fn CreateMutexW(
+                attributes: *mut c_void,
+                initial_owner: i32,
+                name: *const u16,
+            ) -> *mut c_void;
             fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
             fn CloseHandle(handle: *mut c_void) -> i32;
         }

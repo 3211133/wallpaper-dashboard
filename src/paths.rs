@@ -37,7 +37,11 @@ pub struct Surroundings {
 }
 
 pub fn choose_home(around: &Surroundings, has_marker: impl Fn(&Path) -> bool) -> Home {
-    if let Some(dir) = around.variable.as_ref().filter(|dir| !dir.as_os_str().is_empty()) {
+    if let Some(dir) = around
+        .variable
+        .as_ref()
+        .filter(|dir| !dir.as_os_str().is_empty())
+    {
         return Home {
             dir: dir.clone(),
             reason: "set by WALLPAPER_DASHBOARD_HOME",
@@ -61,7 +65,10 @@ pub fn choose_home(around: &Surroundings, has_marker: impl Fn(&Path) -> bool) ->
             reason: "per-user default",
         },
         None => Home {
-            dir: around.current_dir.clone().unwrap_or_else(|| PathBuf::from(".")),
+            dir: around
+                .current_dir
+                .clone()
+                .unwrap_or_else(|| PathBuf::from(".")),
             reason: "LOCALAPPDATA is not set; using the current folder",
         },
     }
@@ -136,7 +143,10 @@ mod tests {
 
     #[test]
     fn a_folder_with_dashboard_ini_is_used_current_first() {
-        assert_eq!(choose_home(&around(None), |_| true).dir, Path::new("C:/work"));
+        assert_eq!(
+            choose_home(&around(None), |_| true).dir,
+            Path::new("C:/work")
+        );
         assert_eq!(
             choose_home(&around(None), |dir| dir == Path::new("C:/app")).dir,
             Path::new("C:/app")

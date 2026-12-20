@@ -193,8 +193,23 @@ mod tests {
     #[test]
     fn refuses_malformed_documents() {
         for input in [
-            "", "{", "[1,]", "{\"a\":1,}", "01", "1.", "1e", "-", "tru", "\"\\x\"",
-            "\"\u{1}\"", "\"\\ud800\"", "\"\\udc00\"", "{\"a\":1} 2", "{a:1}", "NaN", "1e999",
+            "",
+            "{",
+            "[1,]",
+            "{\"a\":1,}",
+            "01",
+            "1.",
+            "1e",
+            "-",
+            "tru",
+            "\"\\x\"",
+            "\"\u{1}\"",
+            "\"\\ud800\"",
+            "\"\\udc00\"",
+            "{\"a\":1} 2",
+            "{a:1}",
+            "NaN",
+            "1e999",
             "{\"a\":1,\"a\":2}",
         ] {
             assert!(parse(input).is_err(), "{input:?} must be refused");
@@ -202,7 +217,9 @@ mod tests {
         assert!(parse("{\"a\":1,\"a\":2}")
             .unwrap_err()
             .contains("duplicate object key 'a'"));
-        assert!(parse("[").unwrap_err().starts_with("JSON parse error at line 1 column"));
+        assert!(parse("[")
+            .unwrap_err()
+            .starts_with("JSON parse error at line 1 column"));
     }
 
     #[test]

@@ -8,11 +8,34 @@
 
 実行ファイル名：`wallpaper-dashboard`
 
+### ファイルの置き場所
+
+設定・生成画像・データ・ログは「データフォルダー」に置く。データフォルダーは次の順で最初に当てはまるもの。
+
+1. 環境変数 `WALLPAPER_DASHBOARD_HOME`
+2. いまのフォルダー（`dashboard.ini` があるとき）
+3. プログラムのフォルダー（`dashboard.ini` があるとき）
+4. `%LOCALAPPDATA%\WallpaperDashboard`
+
+同梱のフォント（`fonts/`）とレイアウト（`layouts/`）は、データフォルダーになければプログラムの隣から読む。以下の「既定パス」はデータフォルダーからの相対パス。`--config` などで渡したパスは、いまのフォルダーから見た相対パスとして扱う。失敗したときは、選んだデータフォルダーと理由を表示する。移行手順は [ISSUE-007](../issues/issue-007-runtime-paths.md) を参照。
+
+### `show-paths`
+
+`wallpaper-dashboard show-paths`
+
+データフォルダーとその選ばれた理由、各ファイルの実際の場所を表示する。
+
+### `list-monitors`
+
+`wallpaper-dashboard list-monitors`
+
+壁紙を設定できるモニターの番号、実解像度、ID、いまの壁紙を表示する。番号は `update` が付ける画像の番号と同じ。
+
 ### `init`
 
 `wallpaper-dashboard init [--config <path>] [-debug | --debug]`
 
-設定雛形を新規作成する。既定パスは `dashboard.ini`。ファイルがすでにある場合は上書きせず失敗する。
+設定雛形を新規作成する。既定パスは `dashboard.ini`。雛形には幅・高さと `wallpaper_mode=per-monitor` が入る。ファイルがすでにある場合は上書きせず失敗する。
 
 ### `render`
 
@@ -24,7 +47,11 @@
 
 `wallpaper-dashboard update [--config <path>] [--output <path>] [--data <path>] [-debug | --debug]`
 
-コンパイル済みレイアウト、設定、任意のJSONを読み、画像を生成してWindowsのデスクトップ壁紙に適用する。JSON v2はレイアウトへ合成し、v1は互換パネルへ描く。デスクトップの見た目を変更する副作用があるため、明示的に呼び出す。
+コンパイル済みレイアウト、設定、任意のJSONを読み、画像を生成してWindowsのデスクトップ壁紙に適用する。デスクトップの見た目を変更する副作用があるため、明示的に呼び出す。
+
+既定（`dashboard.ini` に `wallpaper_mode` がない、または `per-monitor`）では、モニターごとにその実解像度で描画し、`--output` の名前に番号を付けたファイル（`wallpaper-1.png`、`wallpaper-2.png`…）に書いて、そのモニターだけに設定する。設定後にWindowsから読み戻して一致を確かめる。あるモニターで失敗しても、そのモニターは以前の壁紙のまま残り、ほかのモニターは更新する（コマンドは失敗として終わる）。モニターの増減や解像度の変更は次の実行で反映する。`wallpaper_mode=single` では、従来どおり `dashboard.ini` の幅・高さで1枚を描き、全モニターに設定する。モニターごとの設定ができないときも、この方法に切り替えて続ける。
+
+表示する内容が前回と同じで、その画像がまだ壁紙になっていれば、描画と設定を省く（`wallpaper.update.skipped`）。
 
 ### `compile-layout`
 

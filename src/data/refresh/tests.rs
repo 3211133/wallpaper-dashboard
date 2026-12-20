@@ -117,8 +117,7 @@ fn settings_accept_several_https_calendar_addresses() {
     assert!(parse_settings(base).unwrap().calendar_urls.is_empty());
     // No news_feed line: the NHK feeds; any line replaces them all.
     assert_eq!(parse_settings(base).unwrap().news_feeds.len(), 5);
-    let custom =
-        parse_settings(&format!("{base}news_feed=https://example.com/rss.xml\n")).unwrap();
+    let custom = parse_settings(&format!("{base}news_feed=https://example.com/rss.xml\n")).unwrap();
     assert_eq!(custom.news_feeds, vec!["https://example.com/rss.xml"]);
     assert!(parse_settings(&format!("{base}news_feed=ftp://example.com/rss\n")).is_err());
     assert!(parse_settings(&format!(

@@ -13,7 +13,9 @@ use crate::data::refresh;
 use crate::layout::source;
 use crate::logging::Logger;
 use crate::platform::scheduler;
-use crate::platform::wallpaper::{current_wallpaper_path, set_wallpaper, DesktopWallpaper, Monitor};
+use crate::platform::wallpaper::{
+    current_wallpaper_path, set_wallpaper, DesktopWallpaper, Monitor,
+};
 use args::{
     ensure_no_extra, parse_data_refresh_options, parse_data_schedule_options, parse_options,
     parse_schedule_options, print_help, Options,
@@ -188,7 +190,11 @@ pub fn run(args: &[String], logger: &mut Logger) -> AppResult<()> {
                 "layout.compile.completed",
                 &format!("source={} ir={}", source_path.display(), ir_path.display()),
             )?;
-            println!("Compiled {} to {}", source_path.display(), ir_path.display());
+            println!(
+                "Compiled {} to {}",
+                source_path.display(),
+                ir_path.display()
+            );
         }
         "show-paths" => {
             ensure_no_extra(&args[1..])?;
@@ -276,7 +282,10 @@ fn update_single(inputs: &RenderInputs, output: &Path, logger: &mut Logger) -> A
     if let Err(error) = write_update_state(output, &fingerprint) {
         logger.error("wallpaper.state.write.failed", &error.to_string())?;
     }
-    println!("Updated desktop wallpaper from {}", wallpaper_path.display());
+    println!(
+        "Updated desktop wallpaper from {}",
+        wallpaper_path.display()
+    );
     Ok(())
 }
 
@@ -397,7 +406,10 @@ fn show_paths() {
 fn list_monitors(logger: &mut Logger) -> AppResult<()> {
     let shell = DesktopWallpaper::new()?;
     let monitors = shell.monitors()?;
-    logger.info("monitors.list.completed", &format!("monitors={}", monitors.len()))?;
+    logger.info(
+        "monitors.list.completed",
+        &format!("monitors={}", monitors.len()),
+    )?;
     for (index, monitor) in monitors.iter().enumerate() {
         let current = shell
             .wallpaper(&monitor.id)
