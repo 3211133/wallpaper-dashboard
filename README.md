@@ -46,7 +46,19 @@ Copy-Item examples\data-sources.ini.example data-sources.ini
 
 ### リリースの作り方
 
-`Cargo.toml` の `version` を上げてコミットし、同じ版のタグをプッシュします。GitHub Actions（[.github/workflows/release.yml](.github/workflows/release.yml)）がそのタグのソースをWindowsでテスト・ビルドし、zipを付けたリリースを公開します。タグと `version` が合わないとき、タグを付けたコミットがまだmainに入っていないとき、依存クレートに既知の脆弱性があるときは失敗します。
+GitHubの **Actions > release > Run workflow** で、ブランチは `main` のまま、上げる位置（`patch` / `minor` / `major`）を選んで実行します。いちばん大きい `vX.Y.Z` タグから次の版を計算し、`main` の最新コミットをWindowsでテスト・ビルドして、zipを付けたリリースを公開します。タグはリリースを公開するときに、ビルドしたコミットへ付きます。
+
+版は [tools/release-version.ps1](tools/release-version.ps1) がビルドの直前に `Cargo.toml` へ書き込むので、`version` を手で上げる必要はありません（リポジトリの `version` は開発中の目安です）。`main` 以外から実行したとき、計算した版のタグがすでにあるとき、依存クレートに既知の脆弱性があるときは失敗します。
+
+版を自分で決めたいときは、`main` に入ったコミットに `vX.Y.Z` のタグをプッシュしても同じようにリリースされます。
+
+```powershell
+git tag v1.2.3
+```
+
+```powershell
+git push origin v1.2.3
+```
 
 配布物を守るための仕組み：
 
@@ -54,14 +66,6 @@ Copy-Item examples\data-sources.ini.example data-sources.ini
 - zipには出どころの証明（GitHubのartifact attestation）と `SHA256SUMS.txt` を付けます。
 - 使うGitHub Actionsはコミットの固定ID（SHA）で指定し、Dependabotが更新します。
 - 依存クレートは [deny.toml](deny.toml) の規則（既知の脆弱性、取り下げ済みの版、ライセンス、取得元はcrates.ioのみ）で、プルリクエストごと・毎週・リリース前に `cargo-deny` で検査します。zipの中身は [tools/package-release.ps1](tools/package-release.ps1) が決め、`cargo build --release` の後に手元で実行しても同じzipが `dist\` にできます。
-
-```powershell
-git tag v0.1.0
-```
-
-```powershell
-git push origin v0.1.0
-```
 
 ## ソースからビルドする
 
