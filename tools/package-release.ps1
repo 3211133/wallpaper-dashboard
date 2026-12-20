@@ -1,4 +1,5 @@
-# Packs a release build into dist\wallpaper-dashboard-<version>-windows-x64.zip.
+# Packs a release build into dist\wallpaper-dashboard-<version>-windows-x64.zip
+# and writes its checksum to dist\SHA256SUMS.txt.
 # Used by .github/workflows/release.yml; can also be run by hand after
 # `cargo build --release`.
 #   powershell -ExecutionPolicy Bypass -File tools\package-release.ps1 [-Version 0.1.0]
@@ -51,4 +52,9 @@ try {
   $archive.Dispose()
 }
 Remove-Item -Recurse -Force $stage
+
+# SHA256SUMS.txt in the format `sha256sum --check` reads (LF line ending), so
+# a downloaded zip can be compared with the published checksum.
+$hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+[IO.File]::WriteAllText((Join-Path $dist 'SHA256SUMS.txt'), "$hash  $name.zip`n")
 Write-Output $zip
