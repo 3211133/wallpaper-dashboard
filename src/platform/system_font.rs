@@ -21,7 +21,7 @@ pub struct TextStyle {
 
 /// Bundled retro face for Japanese text, loaded for this process only.
 pub const BUNDLED_FACE: &str = "DotGothic16";
-const BUNDLED_FONT_FILE: &str = "fonts/DotGothic16-Regular.ttf";
+pub const BUNDLED_FONT_FILE: &str = "fonts/DotGothic16-Regular.ttf";
 /// Used when the bundled font file cannot be loaded.
 const FALLBACK_FACE: &str = "Yu Gothic UI";
 
@@ -47,9 +47,7 @@ fn bundled_font_loaded() -> bool {
             fn AddFontResourceExW(name: *const u16, flags: u32, reserved: *mut c_void) -> i32;
         }
         const FR_PRIVATE: u32 = 0x10;
-        let Ok(path) = std::env::current_dir().map(|dir| dir.join(BUNDLED_FONT_FILE)) else {
-            return false;
-        };
+        let path = crate::paths::resource(BUNDLED_FONT_FILE);
         if !path.is_file() {
             return false;
         }

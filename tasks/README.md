@@ -10,7 +10,7 @@
 | [TASK-002](task-002-log-rollover-validation.md) | Done | P1 | ログ仕様のローテーション境界・世代数・JSONLを確認 |
 | [TASK-003](task-003-json-layout-contract.md) | Done | P1 | 次の機能実装に先立ち、JSONデータ入力スキーマとサンプルを決める |
 | [TASK-004](task-004-json-input-reader.md) | Done | P1 | バージョン付きJSONデータを読み、壁紙に動的項目を描画する |
-| [TASK-005](task-005-scheduled-auto-update.md) | In Progress | P1 | 定期自動起動と変更の適用を確認済み。スリープ復帰後の実行確認が残る |
+| [TASK-005](task-005-scheduled-auto-update.md) | Done | P1 | 定期自動起動、変更の適用、スリープ復帰後の実行を確認 |
 | [TASK-006](task-006-render-view-fingerprint.md) | Done | P1 | 可視表示モデルに基づいて再生成要否を判断し、STALEの時間遷移を反映する |
 | [TASK-007](task-007-clock-update.md) | Done | P1 | 時計表示を先行し、定期生成・壁紙反映を確認する |
 | [TASK-008](task-008-hide-scheduled-console.md) | Done | P1 | 定期実行の黒画面とフォーカス移動を解消する |

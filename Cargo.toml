@@ -1,6 +1,6 @@
 [package]
 name = "wallpaper-dashboard"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "A small Windows desktop wallpaper dashboard renderer"
 license = "MIT"
@@ -16,3 +16,5 @@ path = "src/bin/hidden-launcher.rs"
 
 [dependencies]
 png = "0.18.1"
+serde_core = "1"
+serde_json = "1"

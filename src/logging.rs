@@ -21,7 +21,7 @@ pub struct Logger {
 
 impl Logger {
     pub fn new(debug_enabled: bool, command: String) -> io::Result<Self> {
-        let directory = PathBuf::from(LOG_DIR);
+        let directory = crate::paths::data(LOG_DIR);
         fs::create_dir_all(&directory)?;
         let path = directory.join(LOG_NAME);
         let pid = std::process::id();
@@ -37,6 +37,19 @@ impl Logger {
             pid,
             command: truncate(&command, MAX_COMMAND_CHARS),
         })
+    }
+
+    /// A logger that writes to `path`, for tests that must not touch the
+    /// real log.
+    #[cfg(test)]
+    pub fn to_file(path: PathBuf) -> Self {
+        Self {
+            path,
+            debug_enabled: false,
+            run_id: "test".to_owned(),
+            pid: std::process::id(),
+            command: "test".to_owned(),
+        }
     }
 
     pub fn debug(&mut self, event: &str, message: &str) -> io::Result<()> {
@@ -119,8 +132,11 @@ impl LogLock {
         use std::ffi::c_void;
         #[link(name = "kernel32")]
         unsafe extern "system" {
-            fn CreateMutexW(attributes: *mut c_void, initial_owner: i32, name: *const u16)
-                -> *mut c_void;
+            fn CreateMutexW(
+                attributes: *mut c_void,
+                initial_owner: i32,
+                name: *const u16,
+            ) -> *mut c_void;
             fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
             fn CloseHandle(handle: *mut c_void) -> i32;
         }

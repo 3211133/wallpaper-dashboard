@@ -26,9 +26,10 @@ pub(super) fn draw_bluetooth_battery_header(
     let stack_height = icon_size + padding / 2 + gauge_height + padding / 2 + font_size;
     let top = region.y + (region.height - stack_height).max(0) / 2;
     let shown = visible_count(batteries.len(), region.width, slot_width, gap);
+    let shown = devices_to_show(batteries, shown);
 
     // Rightmost slot first, so the list grows leftward away from the clock.
-    for (position, battery) in batteries.iter().take(shown).rev().enumerate() {
+    for (position, battery) in shown.into_iter().rev().enumerate() {
         let slot_x =
             region.x + region.width - (position as i32 + 1) * slot_width - position as i32 * gap;
         let level_color = battery_fill_color(battery.percent, layout, battery_layout);
@@ -69,6 +70,16 @@ pub(super) fn draw_bluetooth_battery_header(
     Ok(())
 }
 
+/// The `slots` devices to draw, in their usual order. When not all fit,
+/// the ones with the least charge are kept: those are the ones to act on.
+fn devices_to_show(batteries: &[BluetoothBattery], slots: usize) -> Vec<&BluetoothBattery> {
+    let mut by_charge: Vec<usize> = (0..batteries.len()).collect();
+    by_charge.sort_by_key(|&index| (batteries[index].percent, index));
+    let mut kept: Vec<usize> = by_charge.into_iter().take(slots).collect();
+    kept.sort_unstable();
+    kept.into_iter().map(|index| &batteries[index]).collect()
+}
+
 /// How many device slots fit in `width`.
 fn visible_count(devices: usize, width: i32, slot_width: i32, gap: i32) -> usize {
     if slot_width <= 0 || width < slot_width {
@@ -89,7 +100,7 @@ fn battery_fill_color(percent: u8, layout: &Layout, battery: &BatteryLayout) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::{battery_fill_color, visible_count};
+    use super::{battery_fill_color, devices_to_show, visible_count};
     use crate::clock::now_local;
     use crate::config::read_config;
     use crate::devices::DeviceKind;
@@ -127,6 +138,21 @@ mod tests {
                 kind: DeviceKind::Other,
             },
         ]
+    }
+
+    #[test]
+    fn the_lowest_batteries_stay_when_slots_run_out() {
+        let batteries = fixture_batteries();
+        let names = |slots| {
+            devices_to_show(&batteries, slots)
+                .iter()
+                .map(|battery| battery.name.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(5).len(), 5);
+        // Order stays as given; the 100% and 86% devices give way.
+        assert_eq!(names(3), ["キーボード", "マウス", "その他"]);
+        assert_eq!(names(0), Vec::<&str>::new());
     }
 
     #[test]
