@@ -6,7 +6,6 @@ use crate::layout::compiled;
 use crate::logging::Logger;
 use crate::render::render_bmp;
 use std::error::Error;
-use std::path::Path;
 use std::time::Instant;
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
@@ -38,7 +37,8 @@ pub(super) fn read_render_inputs(
     layout_path: Option<&std::path::Path>,
     logger: &mut Logger,
 ) -> AppResult<RenderInputs> {
-    let layout_path = layout_path.unwrap_or(Path::new(DEFAULT_LAYOUT_IR));
+    let default_layout = crate::paths::resource(DEFAULT_LAYOUT_IR);
+    let layout_path = layout_path.unwrap_or(&default_layout);
     logger.debug(
         "layout.read.started",
         &format!("reading layout {}", layout_path.display()),
@@ -75,10 +75,10 @@ pub(super) fn read_render_inputs(
         None => None,
     };
     let device_rules =
-        crate::devices::read_rules(std::path::Path::new(crate::devices::DEFAULT_DEVICES_FILE))?;
+        crate::devices::read_rules(&crate::paths::data(crate::devices::DEFAULT_DEVICES_FILE))?;
     let sensors = crate::sensors::read_sensors(
         &device_rules,
-        std::path::Path::new(crate::sensors::DEFAULT_CACHE_FILE),
+        &crate::paths::data(crate::sensors::DEFAULT_CACHE_FILE),
     );
     let bluetooth_batteries = sensors.batteries;
     let system_stats = sensors.stats;

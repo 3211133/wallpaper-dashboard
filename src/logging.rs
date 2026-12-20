@@ -21,7 +21,7 @@ pub struct Logger {
 
 impl Logger {
     pub fn new(debug_enabled: bool, command: String) -> io::Result<Self> {
-        let directory = PathBuf::from(LOG_DIR);
+        let directory = crate::paths::data(LOG_DIR);
         fs::create_dir_all(&directory)?;
         let path = directory.join(LOG_NAME);
         let pid = std::process::id();

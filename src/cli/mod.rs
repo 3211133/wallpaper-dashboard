@@ -175,16 +175,24 @@ pub fn run(args: &[String], logger: &mut Logger) -> AppResult<()> {
         }
         "compile-layout" => {
             ensure_no_extra(&args[1..])?;
+            let source_path = crate::paths::resource(DEFAULT_LAYOUT_SOURCE);
+            // The compiled copy goes next to the source it came from.
+            let ir_path = source_path.with_file_name(
+                Path::new(DEFAULT_LAYOUT_IR)
+                    .file_name()
+                    .expect("the layout IR name has a file name"),
+            );
             logger.debug("layout.compile.started", "compiling XML layout source")?;
-            source::compile_file(
-                Path::new(DEFAULT_LAYOUT_SOURCE),
-                Path::new(DEFAULT_LAYOUT_IR),
-            )?;
+            source::compile_file(&source_path, &ir_path)?;
             logger.info(
                 "layout.compile.completed",
-                &format!("source={DEFAULT_LAYOUT_SOURCE} ir={DEFAULT_LAYOUT_IR}"),
+                &format!("source={} ir={}", source_path.display(), ir_path.display()),
             )?;
-            println!("Compiled {DEFAULT_LAYOUT_SOURCE} to {DEFAULT_LAYOUT_IR}");
+            println!("Compiled {} to {}", source_path.display(), ir_path.display());
+        }
+        "show-paths" => {
+            ensure_no_extra(&args[1..])?;
+            show_paths();
         }
         "init" | "render" | "update" => {
             let options = parse_options(&args[1..], command)?;
@@ -360,6 +368,30 @@ fn monitor_output_path(output: &Path, number: usize) -> PathBuf {
         None => format!("{stem}-{number}"),
     };
     output.with_file_name(name)
+}
+
+fn show_paths() {
+    let home = crate::paths::home();
+    println!("data folder: {} ({})", home.dir.display(), home.reason);
+    let data = [
+        ("settings", DEFAULT_CONFIG),
+        ("data sources", refresh::DEFAULT_CONFIG),
+        ("bluetooth devices", crate::devices::DEFAULT_DEVICES_FILE),
+        ("wallpaper", DEFAULT_OUTPUT),
+        ("dashboard data", refresh::DEFAULT_OUTPUT),
+        ("sensor cache", crate::sensors::DEFAULT_CACHE_FILE),
+        ("logs", "logs"),
+    ];
+    for (label, relative) in data {
+        println!("  {label}: {}", crate::paths::data(relative).display());
+    }
+    for (label, relative) in [
+        ("layout", DEFAULT_LAYOUT_IR),
+        ("layout source", DEFAULT_LAYOUT_SOURCE),
+        ("font", crate::platform::system_font::BUNDLED_FONT_FILE),
+    ] {
+        println!("  {label}: {}", crate::paths::resource(relative).display());
+    }
 }
 
 fn list_monitors(logger: &mut Logger) -> AppResult<()> {

@@ -1,6 +1,7 @@
 use super::{DEFAULT_CONFIG, DEFAULT_LAYOUT_IR, DEFAULT_LAYOUT_SOURCE, DEFAULT_OUTPUT};
 use crate::data::refresh;
 use std::error::Error;
+use crate::paths::HOME_VARIABLE;
 use std::path::PathBuf;
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
@@ -76,8 +77,8 @@ fn whole_number_in(
 
 pub(super) fn parse_data_refresh_options(args: &[String]) -> AppResult<DataRefreshOptions> {
     let mut options = DataRefreshOptions {
-        config: PathBuf::from(refresh::DEFAULT_CONFIG),
-        output: PathBuf::from(refresh::DEFAULT_OUTPUT),
+        config: crate::paths::data(refresh::DEFAULT_CONFIG),
+        output: crate::paths::data(refresh::DEFAULT_OUTPUT),
     };
     parse_flags(args, |flag, value| {
         match flag {
@@ -92,8 +93,8 @@ pub(super) fn parse_data_refresh_options(args: &[String]) -> AppResult<DataRefre
 
 pub(super) fn parse_data_schedule_options(args: &[String]) -> AppResult<DataScheduleOptions> {
     let mut options = DataScheduleOptions {
-        config: PathBuf::from(refresh::DEFAULT_CONFIG),
-        output: PathBuf::from(refresh::DEFAULT_OUTPUT),
+        config: crate::paths::data(refresh::DEFAULT_CONFIG),
+        output: crate::paths::data(refresh::DEFAULT_OUTPUT),
         at: refresh::DEFAULT_SCHEDULE_TIME.to_owned(),
         interval_hours: 24,
     };
@@ -112,8 +113,8 @@ pub(super) fn parse_data_schedule_options(args: &[String]) -> AppResult<DataSche
 
 pub(super) fn parse_schedule_options(args: &[String]) -> AppResult<ScheduleOptions> {
     let mut options = ScheduleOptions {
-        config: PathBuf::from(DEFAULT_CONFIG),
-        output: PathBuf::from(DEFAULT_OUTPUT),
+        config: crate::paths::data(DEFAULT_CONFIG),
+        output: crate::paths::data(DEFAULT_OUTPUT),
         data: None,
         interval_minutes: DEFAULT_INTERVAL_MINUTES,
     };
@@ -141,8 +142,8 @@ pub(super) fn ensure_no_extra(args: &[String]) -> AppResult<()> {
 
 pub(super) fn parse_options(args: &[String], command: &str) -> AppResult<Options> {
     let mut options = Options {
-        config: PathBuf::from(DEFAULT_CONFIG),
-        output: PathBuf::from(DEFAULT_OUTPUT),
+        config: crate::paths::data(DEFAULT_CONFIG),
+        output: crate::paths::data(DEFAULT_OUTPUT),
         data: None,
         layout: None,
     };
@@ -183,14 +184,17 @@ pub(super) fn print_help() {
            wallpaper-dashboard data-schedule-status\n\
            wallpaper-dashboard remove-data-schedule\n\
          wallpaper-dashboard list-monitors\n\
+         wallpaper-dashboard show-paths\n\
          wallpaper-dashboard compile-layout\n\
-         Defaults: --config {DEFAULT_CONFIG}, --output {DEFAULT_OUTPUT}\n\
+         Defaults: --config {DEFAULT_CONFIG}, --output {DEFAULT_OUTPUT}, both in the data folder\n\
+         Data folder: {HOME_VARIABLE} if set, else the current folder or the program's folder\n\
+         when it has dashboard.ini, else %LOCALAPPDATA%\\WallpaperDashboard ('show-paths' prints it).\n\
          'compile-layout' compiles {DEFAULT_LAYOUT_SOURCE} into {DEFAULT_LAYOUT_IR}.\n\
          'render' writes a PNG using the compiled layout; --layout previews an uncompiled XML. 'update' changes the Windows desktop wallpaper: one image per monitor (<output>-1.png, ...) unless wallpaper_mode=single.\n\
          'install-schedule' registers periodic updates (default: every minute).\n\
          'refresh-data' fetches daily weather and news into JSON v2.\n\
          'install-data-schedule' registers the hidden data refresh task (default: daily at 06:00; --interval-hours repeats it during the day).\n\
-         Logs: logs/wallpaper-dashboard.jsonl",
+         Logs: logs/wallpaper-dashboard.jsonl in the data folder",
         env!("CARGO_PKG_VERSION")
     );
 }
