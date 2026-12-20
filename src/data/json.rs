@@ -1,19 +1,41 @@
-//! Minimal JSON reader and writer helpers (no external crates).
+//! JSON reading (serde_json) and the schema helpers the readers share.
 
+use serde_core::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use std::collections::BTreeMap;
+use std::fmt;
 
 #[derive(Debug, Clone)]
 pub(crate) enum JsonValue {
     Null,
     Bool,
-    Number(String),
+    Number(serde_json::Number),
     String(String),
     Array(Vec<JsonValue>),
     Object(BTreeMap<String, JsonValue>),
 }
 
+/// Parses `input` with serde_json. Objects with a repeated key are refused,
+/// as the schema readers expect each field once.
 pub(crate) fn parse(input: &str) -> Result<JsonValue, String> {
-    JsonParser::new(input).parse()
+    let mut deserializer = serde_json::Deserializer::from_str(input);
+    let value = JsonValue::deserialize(&mut deserializer)
+        .and_then(|value| deserializer.end().map(|()| value))
+        .map_err(|error| {
+            format!(
+                "JSON parse error at line {} column {}: {}",
+                error.line(),
+                error.column(),
+                strip_position(&error.to_string())
+            )
+        })?;
+    Ok(value)
+}
+
+/// serde_json appends " at line L column C"; the prefix already says where.
+fn strip_position(message: &str) -> &str {
+    message
+        .rfind(" at line ")
+        .map_or(message, |index| &message[..index])
 }
 
 pub(crate) fn take(
@@ -62,293 +84,158 @@ pub(crate) fn string(value: JsonValue, field: &str) -> Result<String, String> {
 
 pub(crate) fn integer(value: JsonValue, field: &str) -> Result<u64, String> {
     match value {
-        JsonValue::Number(value) if !value.contains(['.', 'e', 'E']) => value
-            .parse()
-            .map_err(|_| format!("{field} must be a non-negative integer")),
+        JsonValue::Number(value) if !value.is_f64() => value
+            .as_u64()
+            .ok_or_else(|| format!("{field} must be a non-negative integer")),
         _ => Err(format!("{field} must be an integer")),
     }
 }
 
 pub(crate) fn number(value: JsonValue, field: &str) -> Result<String, String> {
     match value {
-        JsonValue::Number(value) => Ok(value),
+        JsonValue::Number(value) => Ok(value.to_string()),
         _ => Err(format!("{field} must be a number")),
     }
 }
 
 /// Encodes `value` as a JSON string literal, quotes included.
 pub(crate) fn quote(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len() + 2);
-    escaped.push('"');
-    for character in value.chars() {
-        match character {
-            '"' => escaped.push_str("\\\""),
-            '\\' => escaped.push_str("\\\\"),
-            '\n' => escaped.push_str("\\n"),
-            '\r' => escaped.push_str("\\r"),
-            '\t' => escaped.push_str("\\t"),
-            character if character <= '\u{001f}' => {
-                escaped.push_str(&format!("\\u{:04x}", character as u32))
-            }
-            character => escaped.push(character),
-        }
-    }
-    escaped.push('"');
-    escaped
+    serde_json::to_string(value).expect("a string always serializes")
 }
 
-struct JsonParser<'a> {
-    input: &'a str,
-    cursor: usize,
+impl<'de> Deserialize<'de> for JsonValue {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(JsonValueVisitor)
+    }
 }
 
-impl<'a> JsonParser<'a> {
-    fn new(input: &'a str) -> Self {
-        Self { input, cursor: 0 }
+struct JsonValueVisitor;
+
+impl<'de> Visitor<'de> for JsonValueVisitor {
+    type Value = JsonValue;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str("a JSON value")
     }
 
-    fn parse(mut self) -> Result<JsonValue, String> {
-        let value = self.parse_value(0)?;
-        self.skip_whitespace();
-        if self.cursor != self.input.len() {
-            return Err(self.error("unexpected trailing data"));
-        }
-        Ok(value)
+    fn visit_unit<E>(self) -> Result<JsonValue, E> {
+        Ok(JsonValue::Null)
     }
 
-    fn parse_value(&mut self, depth: usize) -> Result<JsonValue, String> {
-        if depth > 64 {
-            return Err(self.error("maximum JSON nesting depth exceeded"));
-        }
-        self.skip_whitespace();
-        match self.peek() {
-            Some(b'{') => self.parse_object(depth + 1),
-            Some(b'[') => self.parse_array(depth + 1),
-            Some(b'"') => self.parse_string().map(JsonValue::String),
-            Some(b't') => {
-                self.parse_literal("true")?;
-                Ok(JsonValue::Bool)
-            }
-            Some(b'f') => {
-                self.parse_literal("false")?;
-                Ok(JsonValue::Bool)
-            }
-            Some(b'n') => {
-                self.parse_literal("null")?;
-                Ok(JsonValue::Null)
-            }
-            Some(b'-' | b'0'..=b'9') => self.parse_number().map(JsonValue::Number),
-            _ => Err(self.error("expected a JSON value")),
-        }
+    fn visit_bool<E>(self, _value: bool) -> Result<JsonValue, E> {
+        Ok(JsonValue::Bool)
     }
 
-    fn parse_object(&mut self, depth: usize) -> Result<JsonValue, String> {
-        self.expect(b'{')?;
-        self.skip_whitespace();
-        let mut object = BTreeMap::new();
-        if self.consume(b'}') {
-            return Ok(JsonValue::Object(object));
-        }
-        loop {
-            self.skip_whitespace();
-            if self.peek() != Some(b'"') {
-                return Err(self.error("object key must be a string"));
-            }
-            let key = self.parse_string()?;
-            self.skip_whitespace();
-            self.expect(b':')?;
-            let value = self.parse_value(depth)?;
-            if object.insert(key.clone(), value).is_some() {
-                return Err(self.error(&format!("duplicate object key '{key}'")));
-            }
-            self.skip_whitespace();
-            if self.consume(b'}') {
-                break;
-            }
-            self.expect(b',')?;
-        }
-        Ok(JsonValue::Object(object))
+    fn visit_u64<E>(self, value: u64) -> Result<JsonValue, E> {
+        Ok(JsonValue::Number(value.into()))
     }
 
-    fn parse_array(&mut self, depth: usize) -> Result<JsonValue, String> {
-        self.expect(b'[')?;
-        self.skip_whitespace();
+    fn visit_i64<E>(self, value: i64) -> Result<JsonValue, E> {
+        Ok(JsonValue::Number(value.into()))
+    }
+
+    fn visit_f64<E: de::Error>(self, value: f64) -> Result<JsonValue, E> {
+        serde_json::Number::from_f64(value)
+            .map(JsonValue::Number)
+            .ok_or_else(|| E::custom("number is not finite"))
+    }
+
+    fn visit_str<E>(self, value: &str) -> Result<JsonValue, E> {
+        Ok(JsonValue::String(value.to_owned()))
+    }
+
+    fn visit_string<E>(self, value: String) -> Result<JsonValue, E> {
+        Ok(JsonValue::String(value))
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut sequence: A) -> Result<JsonValue, A::Error> {
         let mut values = Vec::new();
-        if self.consume(b']') {
-            return Ok(JsonValue::Array(values));
-        }
-        loop {
-            values.push(self.parse_value(depth)?);
-            self.skip_whitespace();
-            if self.consume(b']') {
-                break;
-            }
-            self.expect(b',')?;
+        while let Some(value) = sequence.next_element()? {
+            values.push(value);
         }
         Ok(JsonValue::Array(values))
     }
 
-    fn parse_string(&mut self) -> Result<String, String> {
-        self.expect(b'"')?;
-        let mut output = String::new();
-        loop {
-            let byte = self
-                .peek()
-                .ok_or_else(|| self.error("unterminated string"))?;
-            match byte {
-                b'"' => {
-                    self.cursor += 1;
-                    return Ok(output);
-                }
-                b'\\' => {
-                    self.cursor += 1;
-                    let escape = self
-                        .peek()
-                        .ok_or_else(|| self.error("incomplete string escape"))?;
-                    self.cursor += 1;
-                    match escape {
-                        b'"' => output.push('"'),
-                        b'\\' => output.push('\\'),
-                        b'/' => output.push('/'),
-                        b'b' => output.push('\u{0008}'),
-                        b'f' => output.push('\u{000c}'),
-                        b'n' => output.push('\n'),
-                        b'r' => output.push('\r'),
-                        b't' => output.push('\t'),
-                        b'u' => output.push(self.parse_unicode_escape()?),
-                        _ => return Err(self.error("invalid string escape")),
-                    }
-                }
-                0..=0x1f => return Err(self.error("unescaped control character in string")),
-                _ => {
-                    let character = self.input[self.cursor..]
-                        .chars()
-                        .next()
-                        .ok_or_else(|| self.error("invalid UTF-8"))?;
-                    output.push(character);
-                    self.cursor += character.len_utf8();
-                }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<JsonValue, A::Error> {
+        let mut object = BTreeMap::new();
+        while let Some(key) = map.next_key::<String>()? {
+            let value = map.next_value()?;
+            if object.contains_key(&key) {
+                return Err(de::Error::custom(format!("duplicate object key '{key}'")));
             }
+            object.insert(key, value);
         }
+        Ok(JsonValue::Object(object))
     }
+}
 
-    fn parse_unicode_escape(&mut self) -> Result<char, String> {
-        let first = self.parse_hex_quad()?;
-        let scalar = if (0xd800..=0xdbff).contains(&first) {
-            if self.input.as_bytes().get(self.cursor..self.cursor + 2) != Some(b"\\u") {
-                return Err(self.error("high surrogate is missing its low surrogate"));
-            }
-            self.cursor += 2;
-            let second = self.parse_hex_quad()?;
-            if !(0xdc00..=0xdfff).contains(&second) {
-                return Err(self.error("invalid low surrogate"));
-            }
-            0x1_0000 + (((first - 0xd800) as u32) << 10) + (second - 0xdc00) as u32
-        } else if (0xdc00..=0xdfff).contains(&first) {
-            return Err(self.error("unexpected low surrogate"));
-        } else {
-            first as u32
+#[cfg(test)]
+mod tests {
+    use super::{integer, parse, quote, JsonValue};
+
+    #[test]
+    fn reads_values_escapes_and_nesting() {
+        let JsonValue::Object(mut root) =
+            parse(r#" {"a":[1,-2.5e3,true,false,null],"s":"\u3042\ud83d\ude00\n\/"} "#).unwrap()
+        else {
+            panic!("root must be an object")
         };
-        char::from_u32(scalar).ok_or_else(|| self.error("invalid Unicode scalar value"))
+        let JsonValue::String(text) = root.remove("s").unwrap() else {
+            panic!("s must be a string")
+        };
+        assert_eq!(text, "あ😀\n/");
+        let JsonValue::Array(values) = root.remove("a").unwrap() else {
+            panic!("a must be an array")
+        };
+        assert_eq!(values.len(), 5);
     }
 
-    fn parse_hex_quad(&mut self) -> Result<u16, String> {
-        let end = self
-            .cursor
-            .checked_add(4)
-            .ok_or_else(|| self.error("invalid Unicode escape"))?;
-        let part = self
-            .input
-            .get(self.cursor..end)
-            .ok_or_else(|| self.error("incomplete Unicode escape"))?;
-        let value =
-            u16::from_str_radix(part, 16).map_err(|_| self.error("invalid Unicode escape"))?;
-        self.cursor = end;
-        Ok(value)
-    }
-
-    fn parse_number(&mut self) -> Result<String, String> {
-        let start = self.cursor;
-        self.consume(b'-');
-        match self.peek() {
-            Some(b'0') => {
-                self.cursor += 1;
-                if self.peek().is_some_and(|byte| byte.is_ascii_digit()) {
-                    return Err(self.error("leading zero in number"));
-                }
-            }
-            Some(b'1'..=b'9') => {
-                while self.peek().is_some_and(|byte| byte.is_ascii_digit()) {
-                    self.cursor += 1;
-                }
-            }
-            _ => return Err(self.error("invalid number")),
+    #[test]
+    fn refuses_malformed_documents() {
+        for input in [
+            "",
+            "{",
+            "[1,]",
+            "{\"a\":1,}",
+            "01",
+            "1.",
+            "1e",
+            "-",
+            "tru",
+            "\"\\x\"",
+            "\"\u{1}\"",
+            "\"\\ud800\"",
+            "\"\\udc00\"",
+            "{\"a\":1} 2",
+            "{a:1}",
+            "NaN",
+            "1e999",
+            "{\"a\":1,\"a\":2}",
+        ] {
+            assert!(parse(input).is_err(), "{input:?} must be refused");
         }
-        if self.consume(b'.') {
-            let fraction_start = self.cursor;
-            while self.peek().is_some_and(|byte| byte.is_ascii_digit()) {
-                self.cursor += 1;
-            }
-            if self.cursor == fraction_start {
-                return Err(self.error("fraction requires digits"));
-            }
-        }
-        if self.peek().is_some_and(|byte| byte == b'e' || byte == b'E') {
-            self.cursor += 1;
-            if self.peek().is_some_and(|byte| byte == b'+' || byte == b'-') {
-                self.cursor += 1;
-            }
-            let exponent_start = self.cursor;
-            while self.peek().is_some_and(|byte| byte.is_ascii_digit()) {
-                self.cursor += 1;
-            }
-            if self.cursor == exponent_start {
-                return Err(self.error("exponent requires digits"));
-            }
-        }
-        Ok(self.input[start..self.cursor].to_owned())
+        assert!(parse("{\"a\":1,\"a\":2}")
+            .unwrap_err()
+            .contains("duplicate object key 'a'"));
+        assert!(parse("[")
+            .unwrap_err()
+            .starts_with("JSON parse error at line 1 column"));
     }
 
-    fn parse_literal(&mut self, literal: &str) -> Result<(), String> {
-        if self.input[self.cursor..].starts_with(literal) {
-            self.cursor += literal.len();
-            Ok(())
-        } else {
-            Err(self.error("invalid literal"))
-        }
+    #[test]
+    fn integers_must_be_whole_and_non_negative() {
+        assert_eq!(integer(parse("2").unwrap(), "n").unwrap(), 2);
+        assert!(integer(parse("2.0").unwrap(), "n").is_err());
+        assert!(integer(parse("-1").unwrap(), "n").is_err());
+        assert!(integer(parse("1e3").unwrap(), "n").is_err());
     }
 
-    fn skip_whitespace(&mut self) {
-        while self
-            .peek()
-            .is_some_and(|byte| matches!(byte, b' ' | b'\n' | b'\r' | b'\t'))
-        {
-            self.cursor += 1;
-        }
-    }
-
-    fn peek(&self) -> Option<u8> {
-        self.input.as_bytes().get(self.cursor).copied()
-    }
-
-    fn consume(&mut self, expected: u8) -> bool {
-        if self.peek() == Some(expected) {
-            self.cursor += 1;
-            true
-        } else {
-            false
-        }
-    }
-
-    fn expect(&mut self, expected: u8) -> Result<(), String> {
-        if self.consume(expected) {
-            Ok(())
-        } else {
-            Err(self.error(&format!("expected '{}'", expected as char)))
-        }
-    }
-
-    fn error(&self, message: &str) -> String {
-        format!("JSON parse error at byte {}: {message}", self.cursor)
+    #[test]
+    fn quote_round_trips_control_characters() {
+        let text = "a\"b\\c\n\t\u{1}あ";
+        let JsonValue::String(back) = parse(&quote(text)).unwrap() else {
+            panic!("quote must produce a string")
+        };
+        assert_eq!(back, text);
     }
 }

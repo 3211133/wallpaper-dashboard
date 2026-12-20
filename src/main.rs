@@ -6,6 +6,7 @@ mod data;
 mod devices;
 mod layout;
 mod logging;
+mod paths;
 mod platform;
 mod render;
 mod sensors;
@@ -41,8 +42,18 @@ fn main() {
             }
         }
         Err(error) => {
-            let _ = logger.error("command.failed", &error.to_string());
+            let home = paths::home();
+            let _ = logger.error(
+                "command.failed",
+                &format!("{error} data_folder={}", home.dir.display()),
+            );
             eprintln!("error: {error}");
+            eprintln!(
+                "note: settings, data and logs are in {} ({}); run 'show-paths' to see every path, or set {} to use another folder",
+                home.dir.display(),
+                home.reason,
+                paths::HOME_VARIABLE
+            );
             process::exit(1);
         }
     }

@@ -1,6 +1,7 @@
 # ISSUE-009: 保守されているJSONライブラリを評価
 
-- 状態: Open
+- 状態: Done
+- 完了日: 2026-12-21
 - 優先度: P3
 - 発生元: 初版をオフライン依存なしで動かすための判断
 
@@ -19,3 +20,12 @@ JSON v1読込は初版で必要な構文をRustコード内に実装した。既
 
 - PNG出力で `png` crateを入れたので、外部crateを取得できない制約はなくなった。
 - いまの判断は「現行パーサーを維持」。扱うのは自分で生成するJSON v2とOpen-Meteoの応答だけで、テストもある。`serde_json` への置き換えは、スキーマを増やすときにまとめて行う。
+
+## 結果（2026-12-21）
+
+- `serde_json` 1.0.157 に置き換えた。直接の依存は `serde_json` と、`JsonValue` の読み取りを実装するための `serde_core`。推移的には `itoa`・`memchr`・`zmij` が入る（ライセンスはMIT/Apache-2.0/Unlicense OR MITで `deny.toml` の許可範囲内）。
+- `JsonValue` と `take`・`into_object`・`array`・`string`・`integer`・`number`・`reject_unknown` はそのまま残したので、スキーマ検証とエラー文（`missing required field 'x'` など）は変わらない。
+- 同じキーが2回あるオブジェクトは、以前と同じく `duplicate object key 'x'` で拒否する（serde_jsonの既定は後勝ちなので、読み取り側で検査している）。
+- 構文エラーの位置は「バイト位置」から「行・桁」に変わった（`JSON parse error at line 1 column 2: ...`）。
+- 切り替え前に、旧パーサーと新パーサーへ同じ入力（JSON v2サンプル、Open-Meteo応答、数値の境界、Unicodeエスケープとサロゲート、不正入力）を与えて、受理・拒否と読み取った値が一致することをテストで確認した。比較テストは旧パーサーと一緒に削除し、同じ観点のテストを `src/data/json.rs` に残した。
+- JSONの書き出し（`quote`）も `serde_json::to_string` を使う。

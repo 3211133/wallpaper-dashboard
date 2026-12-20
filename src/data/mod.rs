@@ -148,9 +148,10 @@ fn read_calendar_data(
     )?;
     let stale_after_seconds = match root.remove("stale_after_seconds") {
         Some(JsonValue::Number(value)) => {
-            let seconds: u32 = value
-                .parse()
-                .map_err(|_| "stale_after_seconds must be an integer")?;
+            let seconds = value
+                .as_u64()
+                .and_then(|seconds| u32::try_from(seconds).ok())
+                .ok_or("stale_after_seconds must be an integer")?;
             if seconds > 31_536_000 {
                 return Err("stale_after_seconds must be between 0 and 31536000".into());
             }

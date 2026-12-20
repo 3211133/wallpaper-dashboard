@@ -137,7 +137,11 @@ fn query(task: &TaskKind) -> AppResult<String> {
 /// Writes the task XML and registers it, replacing an existing task.
 /// The task runs `hidden-launcher.exe <subcommand> <flag> "<absolute path>"...`.
 fn register(task: &TaskKind, paths: &[(&str, &Path)], trigger: Trigger) -> AppResult<()> {
-    let working_directory = std::env::current_dir()?;
+    // The task starts in the data folder, so the program finds the same
+    // logs and settings there; the paths are made absolute from where the
+    // command was typed.
+    let current_directory = std::env::current_dir()?;
+    let working_directory = crate::paths::home().dir.clone();
     let launcher = std::env::current_exe()?.with_file_name("hidden-launcher.exe");
     if !launcher.is_file() {
         return Err(format!(
@@ -151,7 +155,7 @@ fn register(task: &TaskKind, paths: &[(&str, &Path)], trigger: Trigger) -> AppRe
     let mut arguments = vec![task.subcommand.to_owned()];
     for (flag, path) in paths {
         arguments.push((*flag).to_owned());
-        arguments.push(quoted(&working_directory.join(path)));
+        arguments.push(quoted(&current_directory.join(path)));
     }
     let xml = task_xml(
         task,

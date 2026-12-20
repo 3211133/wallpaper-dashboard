@@ -1,6 +1,6 @@
 # Wallpaper Dashboard
 
-Windows用の壁紙ダッシュボードです。編集可能なXMLレイアウトと設定・JSONデータから壁紙のPNGを生成します。外部クレートはPNG出力の `png` だけで、ほかはRust標準ライブラリで書いています。
+Windows用の壁紙ダッシュボードです。編集可能なXMLレイアウトと設定・JSONデータから壁紙のPNGを生成します。外部クレートはPNG出力の `png` とJSON読込の `serde_json`（と、その読み取りを実装するための `serde_core`）だけで、ほかはRust標準ライブラリで書いています。
 
 ## リリース版を使う（ビルド不要）
 
@@ -149,22 +149,24 @@ cargo run --release --offline -- render -debug
 ## ソース構成
 
 - `src/main.rs` — 起動処理と必須の開始・終了・失敗ログ。
-- `src/cli.rs` — CLI引数、コマンドの振り分け、`update` の変更判定。
-- `src/config.rs` — `dashboard.ini`（幅・高さ）の作成と読込。
+- `src/cli/` — コマンドの振り分けと `update` の流れ（`mod.rs`）、引数とヘルプ（`args.rs`）、描画入力の読み込み（`render.rs`）、更新が要るかの判定（`update_state.rs`）。
+- `src/paths.rs` — データフォルダー（設定・画像・データ・ログ）と同梱ファイルの場所の決め方。
+- `src/config.rs` — `dashboard.ini`（幅・高さ、`wallpaper_mode`）の作成と読込。
 - `src/calendar.rs` / `src/clock.rs` — 日付計算・祝日、現在時刻。
 - `src/logging.rs` — JSONL出力、debug表示、ローテーション（複数プロセスが同時に書いても壊れないよう名前付きミューテックスで順番に書く）。
 - `src/sensors.rs` — Bluetooth電池残量とPCの状態を5分ごとに測り、間は `data/sensors-cache.txt` の値を使う。
 - `layouts/` — レイアウトXML（編集する元）、確定版、スキーマ `layout-v2.xsd`。`tools/validate-layout.ps1` でXSD検証できる。
 - `src/layout/` — レイアウトの木構造と領域計算（`mod.rs`）、XMLの解析・検証（`source.rs`）、確定版の読み書き（`compiled.rs`）。
-- `src/data/` — JSON v2の検証（`mod.rs`）、JSON parser（`json.rs`）、天気・ニュース・カレンダー取得（`refresh.rs`）、RSS解析（`rss.rs`）、iCal解析（`ical.rs`）。
+- `src/data/` — JSON v2の検証（`mod.rs`）、serde_jsonでの読み取りと検証用の補助（`json.rs`）、RSS解析（`rss.rs`）、iCal解析（`ical.rs`）。
+- `src/data/refresh/` — 天気・ニュース・カレンダーの取得：設定（`settings.rs`）、HTTPS取得（`fetch.rs`）、天気の解析（`weather.rs`）、見出しの統合（`news.rs`）、JSONの書き出し（`output.rs`）。
 - `src/render/` — 描画の入口（`mod.rs`）と部品ごとの描画：`clock.rs`、`week.rs`、`news.rs`、`battery.rs`、`weather_icon.rs`。`sky.rs`（今日の空）、`system.rs`（PCの状態）。画素バッファは `canvas.rs`、PNG/BMP出力は `output.rs`。
-- `src/platform/` — Windows API：壁紙、タスクスケジューラ、Bluetooth電池残量、CPU・メモリ・ディスク、GDI文字描画。
+- `src/platform/` — Windows API：壁紙（モニターごとの設定は `IDesktopWallpaper`）、タスクスケジューラ、Bluetooth電池残量、CPU・メモリ・ディスク、GDI文字描画。
 - `src/bin/hidden-launcher.rs` — 定期タスクが起動する小さな実行ファイル。本体を画面なしで起動し、終了コードを返す（VBScriptの代わり）。
 - `fonts/` — 日本語の文字に使うDotGothic16（OFL）。アプリ内だけで読み込む。数字は時計と同じ5×7ドットを自前で描く。
 
 ## 現在の範囲
 
-カレンダー画面は [XMLレイアウト](layouts/calendar-dashboard.xml) を `compile-layout` で確定してから描画します。ローカルJSON v2を使い、同梱のDotGothic16（無ければYu Gothic UI）で日本語を描きます。天気とNHKニュースRSS、GoogleカレンダーのiCalの取得を実装し、Task Schedulerへ1時間ごとのデータ更新と1分ごとの壁紙反映を登録済みです。任意フォント選択、個別モニター指定、静的背景画像キャッシュは未実装です。
+カレンダー画面は [XMLレイアウト](layouts/calendar-dashboard.xml) を `compile-layout` で確定してから描画します。ローカルJSON v2を使い、同梱のDotGothic16（無ければYu Gothic UI）で日本語を描きます。天気とNHKニュースRSS、GoogleカレンダーのiCalの取得を実装し、Task Schedulerへ1時間ごとのデータ更新と1分ごとの壁紙反映を登録済みです。壁紙はモニターごとにその解像度で描いて設定します（`wallpaper_mode=single` で1枚に戻せます）。任意フォント選択、静的背景画像キャッシュは未実装です。
 
 ## ライセンス
 

@@ -66,8 +66,7 @@ pub(super) fn draw_week(
         let fade = |color: [u8; 3]| -> [u8; 3] {
             if date < today {
                 std::array::from_fn(|channel| {
-                    ((u16::from(color[channel]) * 11 + u16::from(fill[channel]) * 9) / 20)
-                        as u8
+                    ((u16::from(color[channel]) * 11 + u16::from(fill[channel]) * 9) / 20) as u8
                 })
             } else {
                 color
