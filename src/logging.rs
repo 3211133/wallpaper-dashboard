@@ -39,6 +39,19 @@ impl Logger {
         })
     }
 
+    /// A logger that writes to `path`, for tests that must not touch the
+    /// real log.
+    #[cfg(test)]
+    pub fn to_file(path: PathBuf) -> Self {
+        Self {
+            path,
+            debug_enabled: false,
+            run_id: "test".to_owned(),
+            pid: std::process::id(),
+            command: "test".to_owned(),
+        }
+    }
+
     pub fn debug(&mut self, event: &str, message: &str) -> io::Result<()> {
         if self.debug_enabled {
             self.write("DEBUG", event, message)?;

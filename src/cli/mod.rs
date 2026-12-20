@@ -178,12 +178,13 @@ pub fn run(args: &[String], logger: &mut Logger) -> AppResult<()> {
         "compile-layout" => {
             ensure_no_extra(&args[1..])?;
             let source_path = crate::paths::resource(DEFAULT_LAYOUT_SOURCE);
-            // The compiled copy goes next to the source it came from.
-            let ir_path = source_path.with_file_name(
-                Path::new(DEFAULT_LAYOUT_IR)
-                    .file_name()
-                    .expect("the layout IR name has a file name"),
-            );
+            // Always the data folder: render looks there first, so a copy
+            // written anywhere else could be shadowed by an older one.
+            let ir_path = crate::paths::data(DEFAULT_LAYOUT_IR);
+            if let Some(parent) = ir_path.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
+            }
             logger.debug("layout.compile.started", "compiling XML layout source")?;
             source::compile_file(&source_path, &ir_path)?;
             logger.info(
@@ -242,7 +243,7 @@ fn update_command(options: &Options, logger: &mut Logger) -> AppResult<()> {
     let monitors = DesktopWallpaper::new().and_then(|shell| Ok((shell.monitors()?, shell)));
     match monitors {
         Ok((monitors, shell)) if !monitors.is_empty() => {
-            update_each_monitor(&mut inputs, &shell, &monitors, &options.output, logger)
+            update_each_monitor(&mut inputs, &shell, &monitors, &options.output, logger).map(|_| ())
         }
         Ok(_) => {
             logger.info("wallpaper.monitors.none", "fallback=single")?;
@@ -289,16 +290,33 @@ fn update_single(inputs: &RenderInputs, output: &Path, logger: &mut Logger) -> A
     Ok(())
 }
 
+/// The two per-monitor calls `update` makes, so tests can stand in for
+/// the shell.
+trait MonitorWallpapers {
+    fn wallpaper(&self, monitor_id: &str) -> AppResult<PathBuf>;
+    fn set_wallpaper(&self, monitor_id: &str, image: &Path) -> AppResult<PathBuf>;
+}
+
+impl MonitorWallpapers for DesktopWallpaper {
+    fn wallpaper(&self, monitor_id: &str) -> AppResult<PathBuf> {
+        DesktopWallpaper::wallpaper(self, monitor_id)
+    }
+    fn set_wallpaper(&self, monitor_id: &str, image: &Path) -> AppResult<PathBuf> {
+        DesktopWallpaper::set_wallpaper(self, monitor_id, image)
+    }
+}
+
 /// Renders each monitor at its own resolution into `<output>-<n>.png` and
 /// sets it on that monitor. A monitor that fails keeps its old picture; the
 /// others are still updated, and the command then reports the failure.
+/// Returns how many monitors got a new picture.
 fn update_each_monitor(
     inputs: &mut RenderInputs,
-    shell: &DesktopWallpaper,
+    shell: &impl MonitorWallpapers,
     monitors: &[Monitor],
     output: &Path,
     logger: &mut Logger,
-) -> AppResult<()> {
+) -> AppResult<usize> {
     let mut failures = Vec::new();
     let mut updated = 0;
     for (index, monitor) in monitors.iter().enumerate() {
@@ -363,7 +381,7 @@ fn update_each_monitor(
             monitors.len()
         );
     }
-    Ok(())
+    Ok(updated)
 }
 
 /// `wallpaper.png` becomes `wallpaper-1.png`, `wallpaper-2.png`, ...
@@ -428,8 +446,159 @@ fn list_monitors(logger: &mut Logger) -> AppResult<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::monitor_output_path;
+    use super::{monitor_output_path, update_each_monitor, MonitorWallpapers};
+    use super::{AppResult, Monitor, RenderInputs};
+    use crate::clock::LocalDateTime;
+    use crate::config::read_config;
+    use crate::layout::compiled;
+    use crate::logging::Logger;
+    use crate::platform::wallpaper::plain_path;
+    use std::cell::RefCell;
+    use std::collections::HashMap;
     use std::path::{Path, PathBuf};
+
+    /// Remembers one wallpaper per monitor; `failing` monitors refuse.
+    #[derive(Default)]
+    struct FakeShell {
+        current: RefCell<HashMap<String, PathBuf>>,
+        failing: Vec<String>,
+    }
+
+    impl MonitorWallpapers for FakeShell {
+        fn wallpaper(&self, monitor_id: &str) -> AppResult<PathBuf> {
+            self.current
+                .borrow()
+                .get(monitor_id)
+                .cloned()
+                .ok_or_else(|| "no wallpaper".into())
+        }
+        fn set_wallpaper(&self, monitor_id: &str, image: &Path) -> AppResult<PathBuf> {
+            if self.failing.iter().any(|id| id == monitor_id) {
+                return Err("refused".into());
+            }
+            let image = plain_path(image);
+            self.current
+                .borrow_mut()
+                .insert(monitor_id.to_owned(), image.clone());
+            Ok(image)
+        }
+    }
+
+    struct Scratch {
+        directory: PathBuf,
+        logger: Logger,
+        inputs: RenderInputs,
+    }
+
+    impl Scratch {
+        fn new(label: &str) -> Self {
+            let directory = std::env::temp_dir().join(format!(
+                "wallpaper-dashboard-monitors-{label}-{}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&directory);
+            std::fs::create_dir_all(&directory).unwrap();
+            let (layout, layout_fingerprint) =
+                compiled::read_file(Path::new("layouts/calendar-dashboard.compiled.xml")).unwrap();
+            Self {
+                logger: Logger::to_file(directory.join("test.jsonl")),
+                inputs: RenderInputs {
+                    config: read_config(Path::new("dashboard.ini")).unwrap(),
+                    data: None,
+                    bluetooth_batteries: Vec::new(),
+                    system_stats: Default::default(),
+                    clock: LocalDateTime {
+                        year: 2026,
+                        month: 12,
+                        day: 21,
+                        hour: 8,
+                        minute: 0,
+                    },
+                    layout,
+                    layout_fingerprint,
+                },
+                directory,
+            }
+        }
+
+        fn run(&mut self, shell: &FakeShell, monitors: &[Monitor]) -> AppResult<usize> {
+            let output = self.directory.join("wallpaper.png");
+            update_each_monitor(&mut self.inputs, shell, monitors, &output, &mut self.logger)
+        }
+
+        fn image(&self, number: usize) -> PathBuf {
+            self.directory.join(format!("wallpaper-{number}.png"))
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.directory);
+        }
+    }
+
+    fn monitor(id: &str, width: u32, height: u32) -> Monitor {
+        Monitor {
+            id: id.to_owned(),
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn each_monitor_is_set_once_then_skipped_while_current() {
+        let mut scratch = Scratch::new("skip");
+        let shell = FakeShell::default();
+        let monitors = [monitor("a", 640, 360), monitor("b", 960, 540)];
+        assert_eq!(scratch.run(&shell, &monitors).unwrap(), 2);
+        let png = std::fs::read(scratch.image(2)).unwrap();
+        // PNG IHDR: width and height, big-endian, at bytes 16..24.
+        assert_eq!(&png[16..24], &[0, 0, 3, 192, 0, 0, 2, 28]);
+        assert_eq!(scratch.run(&shell, &monitors).unwrap(), 0);
+        // Someone else changed monitor b's wallpaper: only b is redone.
+        shell
+            .current
+            .borrow_mut()
+            .insert("b".to_owned(), PathBuf::from("C:/other.png"));
+        assert_eq!(scratch.run(&shell, &monitors).unwrap(), 1);
+    }
+
+    #[test]
+    fn a_failing_monitor_keeps_its_picture_and_the_others_update() {
+        let mut scratch = Scratch::new("fail");
+        let shell = FakeShell {
+            failing: vec!["a".to_owned()],
+            ..FakeShell::default()
+        };
+        shell
+            .current
+            .borrow_mut()
+            .insert("a".to_owned(), PathBuf::from("C:/old.png"));
+        let error = scratch
+            .run(&shell, &[monitor("a", 640, 360), monitor("b", 640, 360)])
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("monitor=1"), "{error}");
+        assert_eq!(shell.wallpaper("a").unwrap(), PathBuf::from("C:/old.png"));
+        assert!(shell.wallpaper("b").is_ok());
+        assert!(!scratch.directory.join("wallpaper-1.png.state").exists());
+        assert!(scratch.directory.join("wallpaper-2.png.state").exists());
+    }
+
+    #[test]
+    fn swapped_or_oversized_monitors_are_handled() {
+        let mut scratch = Scratch::new("order");
+        let shell = FakeShell::default();
+        let (a, b) = (monitor("a", 640, 360), monitor("b", 640, 360));
+        assert_eq!(scratch.run(&shell, &[a.clone(), b.clone()]).unwrap(), 2);
+        // The numbered files now belong to the other monitor: both redone.
+        assert_eq!(scratch.run(&shell, &[b, a.clone()]).unwrap(), 2);
+        let error = scratch
+            .run(&shell, &[monitor("huge", 20_000, 360), a])
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("exceeds the render limit"), "{error}");
+    }
 
     #[test]
     fn each_monitor_gets_a_numbered_file_next_to_the_output() {

@@ -12,7 +12,7 @@
 
 設定・生成画像・データ・ログは「データフォルダー」に置く。データフォルダーは次の順で最初に当てはまるもの。
 
-1. 環境変数 `WALLPAPER_DASHBOARD_HOME`
+1. 環境変数 `WALLPAPER_DASHBOARD_HOME`（相対パスなら、いまのフォルダーから絶対パスにする）
 2. いまのフォルダー（`dashboard.ini` があるとき）
 3. プログラムのフォルダー（`dashboard.ini` があるとき）
 4. `%LOCALAPPDATA%\WallpaperDashboard`
@@ -57,7 +57,7 @@
 
 `wallpaper-dashboard compile-layout`
 
-既定の `layouts/calendar-dashboard.xml` を検証し、正規化した確定版 `layouts/calendar-dashboard.compiled.xml` を書き出す。1920×1080で領域が収まるかも確認する。XMLを編集した後に一度だけ実行する。書き込みに失敗しても既存の確定版を保つ。引数は受け付けない。
+既定の `layouts/calendar-dashboard.xml` を検証し、正規化した確定版をデータフォルダーの `layouts/calendar-dashboard.compiled.xml` に書き出す。1920×1080で領域が収まるかも確認する。XMLを編集した後に一度だけ実行する。書き込みに失敗しても既存の確定版を保つ。引数は受け付けない。
 
 ### `install-schedule`
 

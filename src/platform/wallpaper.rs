@@ -134,6 +134,8 @@ pub struct Monitor {
 #[cfg(windows)]
 mod desktop_wallpaper {
     //! Minimal COM binding for `IDesktopWallpaper` (Windows 8 and later).
+    //! Physical monitor sizes need Per-Monitor DPI v2 (Windows 10 1703 and
+    //! later); it is looked up at run time so older systems still start.
 
     use super::{AppResult, Monitor};
     use std::ffi::c_void;
@@ -202,9 +204,34 @@ mod desktop_wallpaper {
         fn CoTaskMemFree(memory: *mut c_void);
     }
 
-    #[link(name = "user32")]
+    #[link(name = "kernel32")]
     unsafe extern "system" {
-        fn SetProcessDpiAwarenessContext(context: isize) -> i32;
+        fn GetModuleHandleW(name: *const u16) -> *mut c_void;
+        fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
+    }
+
+    /// Makes this process Per-Monitor DPI v2 aware when Windows offers it,
+    /// so monitor rectangles come back in physical pixels.
+    fn become_per_monitor_dpi_aware() {
+        const PER_MONITOR_AWARE_V2: isize = -4;
+        let user32 = wide("user32.dll");
+        // SAFETY: user32 is loaded in every GUI-capable process (we link
+        // it); the name is nul-terminated.
+        let module = unsafe { GetModuleHandleW(user32.as_ptr()) };
+        if module.is_null() {
+            return;
+        }
+        // SAFETY: valid module handle and nul-terminated ASCII name.
+        let function =
+            unsafe { GetProcAddress(module, c"SetProcessDpiAwarenessContext".as_ptr().cast()) };
+        if function.is_null() {
+            return;
+        }
+        type SetContext = unsafe extern "system" fn(isize) -> i32;
+        // SAFETY: the export has exactly this signature.
+        let set_context: SetContext = unsafe { std::mem::transmute(function) };
+        // SAFETY: plain call; failure (already aware) is harmless.
+        unsafe { set_context(PER_MONITOR_AWARE_V2) };
     }
 
     pub struct DesktopWallpaper {
@@ -241,10 +268,9 @@ mod desktop_wallpaper {
 
     impl DesktopWallpaper {
         pub fn new() -> AppResult<Self> {
-            const PER_MONITOR_AWARE_V2: isize = -4;
-            // SAFETY: plain calls; failure only means sizes come back scaled
-            // (already aware) or COM was set up by someone else.
-            unsafe { SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2) };
+            become_per_monitor_dpi_aware();
+            // SAFETY: plain call; RPC_E_CHANGED_MODE only means COM was set
+            // up by someone else.
             let initialized = unsafe { CoInitializeEx(ptr::null_mut(), COINIT_APARTMENTTHREADED) };
             if initialized < 0 && initialized != RPC_E_CHANGED_MODE {
                 check(initialized, "CoInitializeEx")?;

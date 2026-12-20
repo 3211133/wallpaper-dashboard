@@ -42,8 +42,14 @@ pub fn choose_home(around: &Surroundings, has_marker: impl Fn(&Path) -> bool) ->
         .as_ref()
         .filter(|dir| !dir.as_os_str().is_empty())
     {
+        // A relative value is taken from the current folder once, so the
+        // scheduled task gets an absolute working folder.
+        let dir = match around.current_dir.as_ref() {
+            Some(current) if dir.is_relative() => current.join(dir),
+            _ => dir.clone(),
+        };
         return Home {
-            dir: dir.clone(),
+            dir,
             reason: "set by WALLPAPER_DASHBOARD_HOME",
         };
     }
@@ -139,6 +145,12 @@ mod tests {
     fn the_variable_wins_over_everything() {
         let home = choose_home(&around(Some("D:/dash")), |_| true);
         assert_eq!(home.dir, Path::new("D:/dash"));
+    }
+
+    #[test]
+    fn a_relative_variable_is_made_absolute_from_the_current_folder() {
+        let home = choose_home(&around(Some("dash")), |_| false);
+        assert_eq!(home.dir, Path::new("C:/work").join("dash"));
     }
 
     #[test]
