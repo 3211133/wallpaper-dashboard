@@ -6,7 +6,7 @@ use std::time::UNIX_EPOCH;
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
 // Bump this when the same render model can produce different pixels.
-const RENDERER_FORMAT_VERSION: &str = "19";
+const RENDERER_FORMAT_VERSION: &str = "20";
 const UPDATE_STATE_FORMAT: &str = "v3";
 
 /// `monitor` names the display the image is for, so moving an image to
