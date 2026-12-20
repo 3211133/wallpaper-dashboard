@@ -123,7 +123,7 @@ pub(super) fn render_loaded_inputs(
     output_path: &std::path::Path,
     logger: &mut Logger,
 ) -> AppResult<()> {
-    logger.debug("render.started", "rendering BMP")?;
+    logger.debug("render.started", "rendering PNG")?;
     let started = Instant::now();
     render_bmp(
         &inputs.config,

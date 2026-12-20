@@ -8,20 +8,20 @@ mod args;
 mod render;
 mod update_state;
 
-use crate::config::initialize;
+use crate::config::{fits_render_limits, initialize, WallpaperMode};
 use crate::data::refresh;
 use crate::layout::source;
 use crate::logging::Logger;
 use crate::platform::scheduler;
-use crate::platform::wallpaper::set_wallpaper;
+use crate::platform::wallpaper::{current_wallpaper_path, set_wallpaper, DesktopWallpaper, Monitor};
 use args::{
     ensure_no_extra, parse_data_refresh_options, parse_data_schedule_options, parse_options,
     parse_schedule_options, print_help, Options,
 };
-use render::{read_render_inputs, render_command, render_loaded_inputs};
+use render::{read_render_inputs, render_command, render_loaded_inputs, RenderInputs};
 use std::error::Error;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use update_state::{update_fingerprint, update_is_current, write_update_state};
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
@@ -169,6 +169,10 @@ pub fn run(args: &[String], logger: &mut Logger) -> AppResult<()> {
             )?;
             println!("Removed the daily dashboard data refresh task.");
         }
+        "list-monitors" => {
+            ensure_no_extra(&args[1..])?;
+            list_monitors(logger)?;
+        }
         "compile-layout" => {
             ensure_no_extra(&args[1..])?;
             logger.debug("layout.compile.started", "compiling XML layout source")?;
@@ -215,11 +219,34 @@ pub fn run(args: &[String], logger: &mut Logger) -> AppResult<()> {
 }
 
 /// Renders and applies the wallpaper unless the one on screen already shows
-/// the same render model.
+/// the same render model: one image per monitor, or one for all of them.
 fn update_command(options: &Options, logger: &mut Logger) -> AppResult<()> {
-    let inputs = read_render_inputs(&options.config, options.data.as_deref(), None, logger)?;
-    let fingerprint = update_fingerprint(&inputs);
-    if update_is_current(&options.output, &fingerprint)? {
+    let mut inputs = read_render_inputs(&options.config, options.data.as_deref(), None, logger)?;
+    if inputs.config.wallpaper_mode == WallpaperMode::Single {
+        return update_single(&inputs, &options.output, logger);
+    }
+    let monitors = DesktopWallpaper::new().and_then(|shell| Ok((shell.monitors()?, shell)));
+    match monitors {
+        Ok((monitors, shell)) if !monitors.is_empty() => {
+            update_each_monitor(&mut inputs, &shell, &monitors, &options.output, logger)
+        }
+        Ok(_) => {
+            logger.info("wallpaper.monitors.none", "fallback=single")?;
+            update_single(&inputs, &options.output, logger)
+        }
+        Err(error) => {
+            logger.error(
+                "wallpaper.monitors.failed",
+                &format!("fallback=single error={error}"),
+            )?;
+            update_single(&inputs, &options.output, logger)
+        }
+    }
+}
+
+fn update_single(inputs: &RenderInputs, output: &Path, logger: &mut Logger) -> AppResult<()> {
+    let fingerprint = update_fingerprint(inputs, None);
+    if update_is_current(output, &fingerprint, current_wallpaper_path)? {
         logger.info(
             "wallpaper.update.skipped",
             "render_model_unchanged=true verified_current_wallpaper=true",
@@ -227,8 +254,8 @@ fn update_command(options: &Options, logger: &mut Logger) -> AppResult<()> {
         println!("Wallpaper is already current; no update was needed.");
         return Ok(());
     }
-    render_loaded_inputs(&inputs, &options.output, logger)?;
-    let wallpaper_path = fs::canonicalize(&options.output)?;
+    render_loaded_inputs(inputs, output, logger)?;
+    let wallpaper_path = fs::canonicalize(output)?;
     logger.debug("wallpaper.apply.started", "applying generated wallpaper")?;
     if let Err(error) = set_wallpaper(&wallpaper_path) {
         logger.error("wallpaper.apply.failed", &error.to_string())?;
@@ -238,9 +265,137 @@ fn update_command(options: &Options, logger: &mut Logger) -> AppResult<()> {
         "wallpaper.apply.completed",
         &format!("verified_path={}", wallpaper_path.display()),
     )?;
-    if let Err(error) = write_update_state(&options.output, &fingerprint) {
+    if let Err(error) = write_update_state(output, &fingerprint) {
         logger.error("wallpaper.state.write.failed", &error.to_string())?;
     }
     println!("Updated desktop wallpaper from {}", wallpaper_path.display());
     Ok(())
+}
+
+/// Renders each monitor at its own resolution into `<output>-<n>.png` and
+/// sets it on that monitor. A monitor that fails keeps its old picture; the
+/// others are still updated, and the command then reports the failure.
+fn update_each_monitor(
+    inputs: &mut RenderInputs,
+    shell: &DesktopWallpaper,
+    monitors: &[Monitor],
+    output: &Path,
+    logger: &mut Logger,
+) -> AppResult<()> {
+    let mut failures = Vec::new();
+    let mut updated = 0;
+    for (index, monitor) in monitors.iter().enumerate() {
+        let number = index + 1;
+        let image = monitor_output_path(output, number);
+        if !fits_render_limits(monitor.width, monitor.height) {
+            let message = format!(
+                "monitor={number} size={}x{} exceeds the render limit",
+                monitor.width, monitor.height
+            );
+            logger.error("wallpaper.apply.failed", &message)?;
+            failures.push(message);
+            continue;
+        }
+        inputs.config.width = monitor.width;
+        inputs.config.height = monitor.height;
+        let fingerprint = update_fingerprint(inputs, Some(&monitor.id));
+        if update_is_current(&image, &fingerprint, || shell.wallpaper(&monitor.id))? {
+            continue;
+        }
+        let result = render_loaded_inputs(inputs, &image, logger)
+            .and_then(|()| Ok(fs::canonicalize(&image)?))
+            .and_then(|path| shell.set_wallpaper(&monitor.id, &path));
+        match result {
+            Ok(applied) => {
+                logger.info(
+                    "wallpaper.apply.completed",
+                    &format!(
+                        "monitor={number} size={}x{} verified_path={}",
+                        monitor.width,
+                        monitor.height,
+                        applied.display()
+                    ),
+                )?;
+                if let Err(error) = write_update_state(&image, &fingerprint) {
+                    logger.error("wallpaper.state.write.failed", &error.to_string())?;
+                }
+                updated += 1;
+            }
+            Err(error) => {
+                let message = format!("monitor={number} error={error}");
+                logger.error("wallpaper.apply.failed", &message)?;
+                failures.push(message);
+            }
+        }
+    }
+    if !failures.is_empty() {
+        return Err(format!("wallpaper update failed: {}", failures.join("; ")).into());
+    }
+    if updated == 0 {
+        logger.info(
+            "wallpaper.update.skipped",
+            &format!(
+                "render_model_unchanged=true verified_current_wallpaper=true monitors={}",
+                monitors.len()
+            ),
+        )?;
+        println!("Wallpaper is already current; no update was needed.");
+    } else {
+        println!(
+            "Updated the wallpaper on {updated} of {} monitor(s).",
+            monitors.len()
+        );
+    }
+    Ok(())
+}
+
+/// `wallpaper.png` becomes `wallpaper-1.png`, `wallpaper-2.png`, ...
+fn monitor_output_path(output: &Path, number: usize) -> PathBuf {
+    let stem = output
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "wallpaper".to_owned());
+    let name = match output.extension() {
+        Some(extension) => format!("{stem}-{number}.{}", extension.to_string_lossy()),
+        None => format!("{stem}-{number}"),
+    };
+    output.with_file_name(name)
+}
+
+fn list_monitors(logger: &mut Logger) -> AppResult<()> {
+    let shell = DesktopWallpaper::new()?;
+    let monitors = shell.monitors()?;
+    logger.info("monitors.list.completed", &format!("monitors={}", monitors.len()))?;
+    for (index, monitor) in monitors.iter().enumerate() {
+        let current = shell
+            .wallpaper(&monitor.id)
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|error| format!("(unknown: {error})"));
+        println!(
+            "{}: {}x{}  {}\n   wallpaper: {current}",
+            index + 1,
+            monitor.width,
+            monitor.height,
+            monitor.id
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::monitor_output_path;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn each_monitor_gets_a_numbered_file_next_to_the_output() {
+        assert_eq!(
+            monitor_output_path(Path::new("out/wallpaper.png"), 2),
+            PathBuf::from("out/wallpaper-2.png")
+        );
+        assert_eq!(
+            monitor_output_path(Path::new("image"), 1),
+            PathBuf::from("image-1")
+        );
+    }
 }

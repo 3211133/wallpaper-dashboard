@@ -182,10 +182,11 @@ pub(super) fn print_help() {
            wallpaper-dashboard install-data-schedule [--at <HH:MM>] [--interval-hours <1..24>] [--config <path>] [--output <path>] [-debug | --debug]\n\
            wallpaper-dashboard data-schedule-status\n\
            wallpaper-dashboard remove-data-schedule\n\
+         wallpaper-dashboard list-monitors\n\
          wallpaper-dashboard compile-layout\n\
          Defaults: --config {DEFAULT_CONFIG}, --output {DEFAULT_OUTPUT}\n\
          'compile-layout' compiles {DEFAULT_LAYOUT_SOURCE} into {DEFAULT_LAYOUT_IR}.\n\
-         'render' writes a BMP using the compiled layout; --layout previews an uncompiled XML. 'update' changes the Windows desktop wallpaper.\n\
+         'render' writes a PNG using the compiled layout; --layout previews an uncompiled XML. 'update' changes the Windows desktop wallpaper: one image per monitor (<output>-1.png, ...) unless wallpaper_mode=single.\n\
          'install-schedule' registers periodic updates (default: every minute).\n\
          'refresh-data' fetches daily weather and news into JSON v2.\n\
          'install-data-schedule' registers the hidden data refresh task (default: daily at 06:00; --interval-hours repeats it during the day).\n\

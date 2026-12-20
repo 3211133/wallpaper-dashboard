@@ -12,3 +12,5 @@
 *.bak
 /bluetooth-devices.ini
 /dist/
+/wallpaper-*.png
+/wallpaper-*.png.state

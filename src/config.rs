@@ -5,8 +5,11 @@ use std::path::Path;
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
 const CONFIG_TEMPLATE: &str = "# Wallpaper Dashboard output size in pixels\n\
+# ('render' uses it; 'update' uses each monitor's own size unless wallpaper_mode=single)\n\
 width=1920\n\
-height=1080\n";
+height=1080\n\
+# per-monitor: one image per monitor at its resolution. single: one image for all.\n\
+wallpaper_mode=per-monitor\n";
 /// Keys that only the removed JSON v1 panel used.
 const REMOVED_KEYS: [&str; 4] = ["title", "subtitle", "status", "accent"];
 const MAX_WIDTH: u32 = 7680;
@@ -16,6 +19,14 @@ const MAX_HEIGHT: u32 = 4320;
 pub struct Config {
     pub width: u32,
     pub height: u32,
+    pub wallpaper_mode: WallpaperMode,
+}
+
+/// How `update` applies the wallpaper. Without the key: per monitor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WallpaperMode {
+    PerMonitor,
+    Single,
 }
 
 pub fn initialize(path: &Path) -> AppResult<()> {
@@ -40,6 +51,7 @@ pub fn read_config(path: &Path) -> AppResult<Config> {
         .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
     let mut width = None;
     let mut height = None;
+    let mut wallpaper_mode = WallpaperMode::PerMonitor;
 
     for (index, raw_line) in content.lines().enumerate() {
         let line_number = index + 1;
@@ -55,6 +67,19 @@ pub fn read_config(path: &Path) -> AppResult<Config> {
         match key {
             "width" => width = Some(parse_dimension(value, "width", path, line_number)?),
             "height" => height = Some(parse_dimension(value, "height", path, line_number)?),
+            "wallpaper_mode" => {
+                wallpaper_mode = match value {
+                    "per-monitor" => WallpaperMode::PerMonitor,
+                    "single" => WallpaperMode::Single,
+                    _ => {
+                        return Err(format!(
+                            "{}:{line_number}: wallpaper_mode must be per-monitor or single",
+                            path.display()
+                        )
+                        .into())
+                    }
+                }
+            }
             key if REMOVED_KEYS.contains(&key) => {
                 return Err(format!(
                     "{}:{line_number}: '{key}' is no longer used; remove this line",
@@ -71,7 +96,13 @@ pub fn read_config(path: &Path) -> AppResult<Config> {
     Ok(Config {
         width: width.ok_or("missing setting 'width'")?,
         height: height.ok_or("missing setting 'height'")?,
+        wallpaper_mode,
     })
+}
+
+/// Whether a monitor of this size can be rendered (same limits as the ini).
+pub fn fits_render_limits(width: u32, height: u32) -> bool {
+    (1..=MAX_WIDTH).contains(&width) && (1..=MAX_HEIGHT).contains(&height)
 }
 
 fn parse_dimension(value: &str, name: &str, path: &Path, line: usize) -> AppResult<u32> {

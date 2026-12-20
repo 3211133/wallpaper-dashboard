@@ -1,5 +1,5 @@
 use super::render::RenderInputs;
-use crate::platform::wallpaper::current_wallpaper_path;
+use crate::platform::wallpaper::plain_path;
 use std::error::Error;
 use std::fs;
 use std::time::UNIX_EPOCH;
@@ -9,8 +9,11 @@ type AppResult<T> = Result<T, Box<dyn Error>>;
 const RENDERER_FORMAT_VERSION: &str = "19";
 const UPDATE_STATE_FORMAT: &str = "v3";
 
-pub(super) fn update_fingerprint(inputs: &RenderInputs) -> String {
+/// `monitor` names the display the image is for, so moving an image to
+/// another monitor (or a monitor change) re-renders it.
+pub(super) fn update_fingerprint(inputs: &RenderInputs, monitor: Option<&str>) -> String {
     let mut hash = 0xcbf29ce484222325u64;
+    hash_optional_field(&mut hash, b"monitor", monitor);
     hash_field(
         &mut hash,
         b"package-version",
@@ -144,7 +147,13 @@ fn hash_field(hash: &mut u64, label: &[u8], value: &[u8]) {
     }
 }
 
-pub(super) fn update_is_current(output_path: &std::path::Path, fingerprint: &str) -> AppResult<bool> {
+/// True when the state file matches `fingerprint` and the file on disk, and
+/// Windows (as `current` reports it) still shows this file.
+pub(super) fn update_is_current(
+    output_path: &std::path::Path,
+    fingerprint: &str,
+    current: impl FnOnce() -> AppResult<std::path::PathBuf>,
+) -> AppResult<bool> {
     let output_path = match fs::canonicalize(output_path) {
         Ok(path) => path,
         Err(_) => return Ok(false),
@@ -168,13 +177,13 @@ pub(super) fn update_is_current(output_path: &std::path::Path, fingerprint: &str
         return Ok(false);
     }
 
-    let current_path = match current_wallpaper_path() {
+    let current_path = match current() {
         Ok(path) => path,
         Err(_) => return Ok(false),
     };
-    Ok(current_path
+    Ok(plain_path(&current_path)
         .to_string_lossy()
-        .eq_ignore_ascii_case(&output_path.to_string_lossy()))
+        .eq_ignore_ascii_case(&plain_path(&output_path).to_string_lossy()))
 }
 
 pub(super) fn write_update_state(output_path: &std::path::Path, fingerprint: &str) -> AppResult<()> {
@@ -258,11 +267,13 @@ mod bluetooth_battery_fingerprint_tests {
         std::fs::create_dir_all(&directory).unwrap();
         let output = directory.join("wallpaper.png");
         std::fs::write(&output, b"png").unwrap();
-        assert!(!super::update_is_current(&output, "abc").unwrap());
+        assert!(!super::update_is_current(&output, "abc", || Ok(output.clone())).unwrap());
         super::write_update_state(&output, "abc").unwrap();
-        // The wallpaper on screen is not this file, so it is still not current,
-        // and a different fingerprint never is.
-        assert!(!super::update_is_current(&output, "abd").unwrap());
+        let on_screen = || Ok(std::fs::canonicalize(&output).unwrap());
+        assert!(super::update_is_current(&output, "abc", on_screen).unwrap());
+        assert!(!super::update_is_current(&output, "abd", on_screen).unwrap());
+        let elsewhere = || Ok(directory.join("other.png"));
+        assert!(!super::update_is_current(&output, "abc", elsewhere).unwrap());
         let state = std::fs::read_to_string(super::update_state_path(&output)).unwrap();
         assert!(state.starts_with("v3\nabc\n3\n"));
         std::fs::remove_dir_all(&directory).unwrap();
@@ -271,16 +282,16 @@ mod bluetooth_battery_fingerprint_tests {
     #[test]
     fn battery_percentage_change_invalidates_update_fingerprint() {
         assert_ne!(
-            update_fingerprint(&inputs("ヘッドホン", 75)),
-            update_fingerprint(&inputs("ヘッドホン", 76))
+            update_fingerprint(&inputs("ヘッドホン", 75), None),
+            update_fingerprint(&inputs("ヘッドホン", 76), None)
         );
     }
 
     #[test]
     fn battery_device_name_change_invalidates_update_fingerprint() {
         assert_ne!(
-            update_fingerprint(&inputs("ヘッドホン", 75)),
-            update_fingerprint(&inputs("キーボード", 75))
+            update_fingerprint(&inputs("ヘッドホン", 75), None),
+            update_fingerprint(&inputs("キーボード", 75), None)
         );
     }
 }
