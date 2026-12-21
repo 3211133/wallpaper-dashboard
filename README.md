@@ -66,7 +66,7 @@ cargo run --release --offline -- remove-schedule
 
 タスクは登録時に使ったリリース実行ファイルと作業フォルダーを参照します。登録後はこのフォルダーや `target/release/wallpaper-dashboard.exe` を移動・削除しないでください。実行結果は `logs/wallpaper-dashboard.jsonl` で確認できます。
 
-レイアウトは `<row>` / `<column>` の入れ子と `weight` の比率で書きます（例：上から 1:2:1:2）。XMLを編集したら `render --layout layouts/calendar-dashboard.xml --output target/preview.bmp` で確認し、`compile-layout` で確定します。普段の `render` / `update` と定期タスクは、確定版の `layouts/calendar-dashboard.compiled.xml` を読みます。文法は [docs/layout-source-v2.md](docs/layout-source-v2.md) を参照してください。
+レイアウトは `<row>` / `<column>` の入れ子と `weight` の比率で書きます（例：上から 1:2:1:2）。XMLを編集したら `render --layout layouts/calendar-dashboard.xml --output target/preview.bmp` で確認し、`compile-layout` で確定します。普段の `render` / `update` と定期タスクは、確定版の `layouts/calendar-dashboard.compiled.xml` を読みます。文法は [layout-source-v2](https://github.com/3211133/wallpaper-dashboard/wiki/layout-source-v2) を参照してください。
 
 JSONのカレンダーサンプルを表示する場合は次を実行します。
 
@@ -74,7 +74,7 @@ JSONのカレンダーサンプルを表示する場合は次を実行します�
 cargo run --release --offline -- render --data examples/calendar-dashboard-data-v2.json
 ```
 
-カレンダー画面のJSON v2は [docs/calendar-data-v2.md](docs/calendar-data-v2.md)、天気・ニュースの取得は [docs/weather-news-refresh-v1.md](docs/weather-news-refresh-v1.md)、Googleカレンダーの予定の取り込みは [docs/google-calendar-ical-v1.md](docs/google-calendar-ical-v1.md) を参照してください。`refresh-data` と日次タスク管理コマンドを実装済みです。天気は来週分まで、ニュースはNHK RSSの見出しを最大20件取得します。ニュース取得にAPIキーは不要です。
+カレンダー画面のJSON v2は [calendar-data-v2](https://github.com/3211133/wallpaper-dashboard/wiki/calendar-data-v2)、天気・ニュースの取得は [weather-news-refresh-v1](https://github.com/3211133/wallpaper-dashboard/wiki/weather-news-refresh-v1)、Googleカレンダーの予定の取り込みは [google-calendar-ical-v1](https://github.com/3211133/wallpaper-dashboard/wiki/google-calendar-ical-v1) を参照してください。`refresh-data` と日次タスク管理コマンドを実装済みです。天気は来週分まで、ニュースはNHK RSSの見出しを最大20件取得します。ニュース取得にAPIキーは不要です。
 
 ### 天気・ニュースの日次取得
 
@@ -92,7 +92,7 @@ cargo run --release --offline -- data-schedule-status
 cargo run --release --offline -- install-schedule --data data/calendar-dashboard-data-v2.json --interval-minutes 1
 ```
 
-`update` はWindowsのデスクトップ壁紙を変更します。[dashboard.ini](dashboard.ini) は出力画像の幅と高さだけを持ちます。コマンドの詳細は [docs/commands.md](docs/commands.md) を参照してください。
+`update` はWindowsのデスクトップ壁紙を変更します。[dashboard.ini](dashboard.ini) は出力画像の幅と高さだけを持ちます。コマンドの詳細は [commands](https://github.com/3211133/wallpaper-dashboard/wiki/commands) を参照してください。
 
 ## ログ
 
@@ -102,14 +102,12 @@ cargo run --release --offline -- install-schedule --data data/calendar-dashboard
 cargo run --release --offline -- render -debug
 ```
 
-ログは1 MiBでローテーションし、現行1個と過去3世代を保持します。詳細は [docs/logging.md](docs/logging.md) を参照してください。
+ログは1 MiBでローテーションし、現行1個と過去3世代を保持します。詳細は [logging](https://github.com/3211133/wallpaper-dashboard/wiki/logging) を参照してください。
 
 ## 作業管理
 
-- 次に行う作業: [tasks/README.md](tasks/README.md)
-- 後回しにする改善・機能: [issues/README.md](issues/README.md)
-- 画像生成パイプライン設計: [docs/rendering-pipeline.md](docs/rendering-pipeline.md)
-- 過去の設計メモ・作業記録: [docs/archive/](docs/archive/)
+- 作業と後回しの課題は [Issues](https://github.com/3211133/wallpaper-dashboard/issues) で管理します。作業には `task` ラベルを付けます。
+- 仕様、設計、過去の設計メモは [Wiki](https://github.com/3211133/wallpaper-dashboard/wiki) にあります。
 
 ## ソース構成
 
