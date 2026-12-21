@@ -40,9 +40,35 @@ Copy-Item examples\data-sources.ini.example data-sources.ini
 
 これで壁紙は毎分、天気・ニュース・予定は毎時更新されます。スリープ中に逃した分は復帰後に補います。
 
+## 天気やニュースが要らないとき
+
+`data-sources.ini` に書くと、そこには接続しません。
+
+```ini
+weather=off
+news=off
+```
+
+`weather=off` なら緯度・経度は要りません。両方オフにしてカレンダーのURLも書かなければ、一切通信しません。空になった欄は、下の「見た目を変える」で `<news>` と `<sky>` を消すと無くなり、そのぶんカレンダーが広がります。
+
+どれかの取得に失敗しても、ほかは更新されます。失敗したものは前の内容のまま残り、長く続くとニュース欄に「データが古い」と出ます。
+
+同じファイルで、気温を華氏にしたり（`temperature_unit=fahrenheit`）、「データが古い」と出すまでの時間を変えたり（`stale_after_hours=36`）できます。
+
 ## 見た目を変える
 
-`layouts/calendar-dashboard.xml` を編集します。並び、大きさの比率、色、文字の大きさ、見出し、ニュースの件数などを変えられます。書き方はファイル冒頭のコメントにあります。
+`layouts/calendar-dashboard.xml` を編集します。書き方はファイル冒頭のコメントに、使える属性と既定値はすべて `layouts/layout-v2.xsd` にあります（XSDに対応したエディターなら補完も効きます）。変えられるのは、たとえば次のものです。
+
+- 欄の並び、大きさの比率、余白、文字の大きさと書体、色（天気のアイコンと月の色も）
+- 画面の文字：見出し、「CPU」「降水確率」「ニュースなし」「ほか○件」、月の呼び名など
+- PCの状態に出す項目と順番（`items`）、出すドライブ（`drives`）
+- 週の始まり（`week-start="monday"`）
+- 時計と日付の書式（`time-format="{h}:{mm} {ampm}"` で12時間表示など）
+- ニュースの件数と列数、1日に出す予定の数、天気を出す週
+
+```xml
+<system weight="2" font-size="2.00%" items="cpu memory disks" drives="C" />
+```
 
 確かめるには、画像だけを作って開きます。
 
@@ -57,6 +83,17 @@ Copy-Item examples\data-sources.ini.example data-sources.ini
 ```
 
 画像の大きさは `dashboard.ini` にあります。壁紙はモニターごとにその解像度で描かれます。
+
+## 祝日と休みの日
+
+`dashboard.ini` で決めます。日本の祝日は赤く出ます。
+
+```ini
+# 日本の祝日を出さない
+holidays=none
+# 自分の休みを祝日と同じ赤で出す（何行でも。名前は省けます）
+holiday=2026-12-29 年末休み
+```
 
 ## 止める・やめる
 
