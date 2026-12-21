@@ -1,5 +1,5 @@
 use super::news::combine_headlines;
-use super::output::merge_and_write;
+use super::output::{merge_and_write, Update};
 use super::settings::parse_settings;
 use super::weather::parse_weather_response;
 use crate::calendar::CalendarDate;
@@ -52,7 +52,15 @@ fn sky_fields_round_trip_through_the_generated_json() {
         month: 12,
         day: 16,
     };
-    merge_and_write(response, &[], None, &path, today, "2026-12-16T00:00:00Z").unwrap();
+    merge_and_write(
+        Update::New(response),
+        Update::New(&[]),
+        None,
+        &path,
+        today,
+        "2026-12-16T00:00:00Z",
+    )
+    .unwrap();
     let data = parse_data(&fs::read_to_string(&path).unwrap()).unwrap();
     let _ = fs::remove_file(&path);
     let sky = |day: u8| {
@@ -97,7 +105,7 @@ fn null_forecast_days_are_skipped_and_negative_zero_is_not_shown() {
 fn settings_require_valid_coordinates_and_timezone() {
     let settings =
         parse_settings("latitude=35.6812\nlongitude=139.7671\ntimezone=Asia/Tokyo\n").unwrap();
-    assert_eq!(settings.latitude, 35.6812);
+    assert_eq!(settings.weather.unwrap().latitude, 35.6812);
     assert_eq!(settings.timezone, "Asia/Tokyo");
     assert!(parse_settings("latitude=\nlongitude=139\ntimezone=Asia/Tokyo\n").is_err());
     assert!(parse_settings("latitude=91\nlongitude=0\ntimezone=Asia/Tokyo\n").is_err());
@@ -142,8 +150,8 @@ fn a_read_calendar_replaces_the_events_on_screen() {
     let mut events = HashMap::new();
     events.insert(today, vec!["10:00 カレンダーの予定".to_owned()]);
     let report = merge_and_write(
-        WEATHER_FIXTURE,
-        &[],
+        Update::New(WEATHER_FIXTURE),
+        Update::New(&[]),
         Some(&events),
         &path,
         today,
@@ -182,8 +190,8 @@ fn merge_preserves_events_adds_attribution_and_leaves_out_forecast_gap() {
     };
     let headlines = parse_nhk_rss(NEWS_FIXTURE).unwrap();
     let report = merge_and_write(
-        WEATHER_FIXTURE,
-        &headlines,
+        Update::New(WEATHER_FIXTURE),
+        Update::New(&headlines),
         None,
         &path,
         today,
@@ -212,8 +220,8 @@ fn merge_preserves_events_adds_attribution_and_leaves_out_forecast_gap() {
         .unwrap()
         .weather
         .is_none());
-    assert_eq!(report.weather_days, 2);
-    assert_eq!(report.news_items, headlines.len());
+    assert_eq!(report.weather_days, Some(2));
+    assert_eq!(report.news_items, Some(headlines.len()));
     fs::remove_file(path).unwrap();
 }
 
@@ -263,8 +271,8 @@ fn past_days_keep_weather_and_the_third_week_has_none() {
     };
     let news = ["見出し".to_owned()];
     merge_and_write(
-        &weather(&["2026-12-14", "2026-12-27"]),
-        &news,
+        Update::New(weather(&["2026-12-14", "2026-12-27"]).as_str()),
+        Update::New(&news),
         None,
         &path,
         date(12, 14),
@@ -272,8 +280,8 @@ fn past_days_keep_weather_and_the_third_week_has_none() {
     )
     .unwrap();
     merge_and_write(
-        &weather(&["2026-12-16"]),
-        &news,
+        Update::New(weather(&["2026-12-16"]).as_str()),
+        Update::New(&news),
         None,
         &path,
         date(12, 16),
@@ -305,8 +313,8 @@ fn failed_response_does_not_replace_existing_data() {
     let previous = include_str!("../../../examples/calendar-dashboard-data-v2.json");
     fs::write(&path, previous).unwrap();
     let result = merge_and_write(
-        "{",
-        &["見出し".to_owned()],
+        Update::New("{"),
+        Update::New(&["見出し".to_owned()]),
         None,
         &path,
         CalendarDate {
@@ -319,4 +327,90 @@ fn failed_response_does_not_replace_existing_data() {
     assert!(result.is_err());
     assert_eq!(fs::read_to_string(&path).unwrap(), previous);
     fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn weather_and_news_can_be_turned_off() {
+    let settings = parse_settings("timezone=Asia/Tokyo\nweather=off\nnews=off\n").unwrap();
+    assert_eq!(settings.weather, None);
+    assert!(settings.news_feeds.is_empty());
+    // Coordinates and feeds may stay in the file while their source is off.
+    let settings = parse_settings(
+        "latitude=35\nlongitude=139\ntimezone=Asia/Tokyo\nweather=off\nnews=off\nnews_feed=https://example.com/rss.xml\n",
+    )
+    .unwrap();
+    assert_eq!(settings.weather, None);
+    assert!(settings.news_feeds.is_empty());
+    // On by default, and coordinates are needed only while weather is on.
+    assert!(parse_settings("timezone=Asia/Tokyo\n").is_err());
+    assert!(parse_settings("timezone=Asia/Tokyo\nweather=on\n").is_err());
+    assert!(parse_settings("timezone=Asia/Tokyo\nweather=no\n").is_err());
+}
+
+#[test]
+fn sources_turned_off_leave_nothing_and_failed_ones_keep_the_file() {
+    let path = temporary_path("optional");
+    let previous = include_str!("../../../examples/calendar-dashboard-data-v2.json");
+    fs::write(&path, previous).unwrap();
+    let before = parse_data(previous).unwrap();
+    let today = CalendarDate {
+        year: 2026,
+        month: 12,
+        day: 15,
+    };
+    let weather_on = |calendar: &crate::data::CalendarSnapshot| {
+        calendar
+            .days
+            .iter()
+            .find(|day| day.date == today)
+            .unwrap()
+            .weather
+            .clone()
+    };
+
+    // Both failed: the forecast, headlines and time already in the file stay.
+    let report = merge_and_write(
+        Update::Keep,
+        Update::Keep,
+        None,
+        &path,
+        today,
+        "2026-12-15T09:00:00Z",
+    )
+    .unwrap();
+    let kept = fs::read_to_string(&path).unwrap();
+    let calendar = parse_data(&kept).unwrap();
+    assert_eq!(weather_on(&calendar), weather_on(&before));
+    assert!(weather_on(&calendar).is_some());
+    assert_eq!(calendar.news, before.news);
+    assert_eq!(calendar.generated_at, before.generated_at);
+    assert_eq!((report.weather_days, report.news_items), (None, None));
+    let event_count = |calendar: &crate::data::CalendarSnapshot| {
+        calendar
+            .days
+            .iter()
+            .map(|day| day.events.len())
+            .sum::<usize>()
+    };
+    let events_before = event_count(&calendar);
+    assert!(events_before > 0);
+
+    // Both off: no forecast, no headlines, no credit for the forecast; the
+    // events stay.
+    merge_and_write(
+        Update::Off,
+        Update::Off,
+        None,
+        &path,
+        today,
+        "2026-12-15T10:00:00Z",
+    )
+    .unwrap();
+    let calendar = parse_data(&fs::read_to_string(&path).unwrap()).unwrap();
+    let _ = fs::remove_file(&path);
+    assert!(calendar.days.iter().all(|day| day.weather.is_none()));
+    assert!(calendar.news.is_empty());
+    assert_eq!(calendar.weather_attribution, None);
+    assert_eq!(calendar.generated_at, "2026-12-15T10:00:00Z");
+    assert_eq!(event_count(&calendar), events_before);
 }
