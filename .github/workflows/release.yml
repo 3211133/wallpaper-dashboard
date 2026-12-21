@@ -87,7 +87,11 @@ jobs:
         run: cargo test --release --locked
 
       - name: Build
-        run: cargo build --release --locked
+        # Panic messages carry source paths; write the crate cache's as ~ so
+        # the binary names no user profile (package-release.ps1 checks it).
+        run: |
+          $env:RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=~"
+          cargo build --release --locked
 
       - name: Package
         run: .\tools\package-release.ps1 -Version '${{ steps.version.outputs.version }}'
