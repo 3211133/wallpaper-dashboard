@@ -27,6 +27,7 @@
 | [TASK-019](task-019-expand-future-week-height.md) | Closed | P1 | 4:1面積比を維持して未来週の下段を高くする（TASK-020で置き換え） |
 | [TASK-020](task-020-layout-tree.md) | Done | P1 | レイアウトXMLを行/列の入れ子とweight比率へ作り直す |
 | [TASK-021](task-021-optional-weather-news.md) | Done | P1 | 天気とニュースを止められるようにし、取得元を互いに独立させる |
+| [TASK-022](task-022-release-zip-contents.md) | Done | P1 | リリースのzipに、使う人に要るものだけを入れる |
 | [TASK-023](task-023-user-adjustable-settings.md) | Done | P1 | リリース版のまま、使う人が変えたくなる調整をファイルでできるようにする |
 
 ## 更新ルール
