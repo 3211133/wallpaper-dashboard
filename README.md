@@ -14,7 +14,7 @@ Windows用の壁紙ダッシュボードです。編集可能なXMLレイアウ�
 Copy-Item examples\data-sources.ini.example data-sources.ini
 ```
 
-`data-sources.ini` に緯度・経度（必要ならGoogleカレンダーのiCal URL）を書いてから、データを取り、2つの定期タスクを登録します。
+`data-sources.ini` に緯度・経度（必要ならGoogleカレンダーのiCal URL）を書いてから、データを取り、2つの定期タスクを登録します。天気やニュースが要らなければ `weather=off` / `news=off` を書くと、そこには接続しません。
 
 ```powershell
 .\wallpaper-dashboard.exe refresh-data
@@ -27,6 +27,8 @@ Copy-Item examples\data-sources.ini.example data-sources.ini
 ```powershell
 .\wallpaper-dashboard.exe install-schedule --data data/calendar-dashboard-data-v2.json --interval-minutes 1
 ```
+
+`weather=off` と `news=off` を両方書き、カレンダーのURLも書かなければ、上の手順のまま一切通信しません（予定は `data/calendar-dashboard-data-v2.json` に手で書けば残ります）。空になったニュース欄と「今日の空」欄は、`layouts/calendar-dashboard.xml` から `<news>` と `<sky>` を消して `compile-layout` すると消え、そのぶんカレンダーが広がります。
 
 署名していない実行ファイルのため、初回にSmartScreenの警告が出ることがあります。代わりに、zipがこのリポジトリのGitHub Actionsでビルドされたことを次の方法で確かめられます。
 

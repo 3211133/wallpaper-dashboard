@@ -4,10 +4,18 @@ latitude=
 longitude=
 timezone=Asia/Tokyo
 
+# Each source can be turned off; one that is off is never contacted, and the
+# coordinates above are then not needed. With both off and no calendar below,
+# refresh-data uses no network at all. To also hide their panels, remove
+# <news> and <sky> from layouts/calendar-dashboard.xml and run compile-layout.
+# weather=off
+# news=off
+
 # News feeds (RSS 2.0), in order. Without any news_feed line the NHK feeds below
 # are used. Writing at least one replaces them all. The first feed is required:
-# if it cannot be read, the refresh fails and the previous data stays. The others
-# top up the headlines and are skipped when they fail.
+# if it cannot be read, the previous headlines stay. The others top up the
+# headlines and are skipped when they fail. A source that fails never stops the
+# others from updating.
 # news_feed=https://news.web.nhk/n-data/conf/na/rss/cat0.xml
 # news_feed=https://news.web.nhk/n-data/conf/na/rss/cat1.xml
 # news_feed=https://news.web.nhk/n-data/conf/na/rss/cat4.xml

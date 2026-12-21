@@ -20,6 +20,8 @@ pub struct CalendarSnapshot {
     pub days: Vec<CalendarDay>,
     pub news: Vec<String>,
     pub weather_attribution: Option<String>,
+    /// As written in the file (RFC 3339).
+    pub generated_at: String,
     pub stale: bool,
 }
 
@@ -117,7 +119,9 @@ pub fn parse_data(input: &str) -> AppResult<CalendarSnapshot> {
     let generated_at = string(take(&mut root, "generated_at")?, "generated_at")?;
     let generated_epoch =
         timestamp_to_epoch(&generated_at).map_err(|message| format!("generated_at: {message}"))?;
-    read_calendar_data(root, generated_epoch)
+    let mut snapshot = read_calendar_data(root, generated_epoch)?;
+    snapshot.generated_at = generated_at;
+    Ok(snapshot)
 }
 
 /// Reads and validates a calendar JSON file.
@@ -235,6 +239,7 @@ fn read_calendar_data(
         days,
         news,
         weather_attribution,
+        generated_at: String::new(),
         stale,
     })
 }

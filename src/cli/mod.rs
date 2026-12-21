@@ -86,26 +86,41 @@ pub fn run(args: &[String], logger: &mut Logger) -> AppResult<()> {
             let options = parse_data_refresh_options(&args[1..])?;
             logger.debug("data.refresh.started", "refreshing weather and news data")?;
             let report = refresh::refresh(&options.config, &options.output, logger)?;
+            // A successful run read every source that is on, so a missing
+            // count is a source turned off.
+            let count =
+                |value: Option<usize>| value.map_or_else(|| "off".to_owned(), |n| n.to_string());
             logger.info(
                 "data.refresh.completed",
                 &format!(
                     "weather_days={} news_items={} calendar_events={} output={}",
-                    report.weather_days,
-                    report.news_items,
-                    report
-                        .calendar_events
-                        .map_or_else(|| "kept".to_owned(), |count| count.to_string()),
+                    count(report.weather_days),
+                    count(report.news_items),
+                    count(report.calendar_events),
                     options.output.display()
                 ),
             )?;
-            let calendar = match report.calendar_events {
-                Some(count) => format!(", {count} calendar event line(s)"),
-                None => String::new(),
+            let parts = [
+                report
+                    .weather_days
+                    .map(|days| format!("{days} weather day(s)")),
+                report
+                    .news_items
+                    .map(|items| format!("{items} headline(s)")),
+                report
+                    .calendar_events
+                    .map(|lines| format!("{lines} calendar event line(s)")),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
+            let summary = if parts.is_empty() {
+                "nothing to fetch: weather and news are off and no calendar is set".to_owned()
+            } else {
+                parts.join(", ")
             };
             println!(
-                "Refreshed dashboard data ({} weather day(s), {} headline(s){calendar}) to {}",
-                report.weather_days,
-                report.news_items,
+                "Refreshed dashboard data ({summary}) to {}",
                 options.output.display()
             );
         }

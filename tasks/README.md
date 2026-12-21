@@ -26,6 +26,7 @@
 | [TASK-018](task-018-calendar-area-ratio.md) | Done | P1 | 今週50%・来週/再来週25%の高さを個別に指定する |
 | [TASK-019](task-019-expand-future-week-height.md) | Closed | P1 | 4:1面積比を維持して未来週の下段を高くする（TASK-020で置き換え） |
 | [TASK-020](task-020-layout-tree.md) | Done | P1 | レイアウトXMLを行/列の入れ子とweight比率へ作り直す |
+| [TASK-021](task-021-optional-weather-news.md) | Done | P1 | 天気とニュースを止められるようにし、取得元を互いに独立させる |
 
 ## 更新ルール
 

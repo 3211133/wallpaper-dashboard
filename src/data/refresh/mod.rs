@@ -1,4 +1,7 @@
 //! `refresh-data`: fetches weather, news and calendars and writes JSON v2.
+//! Each source is optional and stands on its own: one that is turned off
+//! is never contacted, and one that fails keeps what the file already had
+//! while the others still update.
 //!
 //! - `settings`: reads `data-sources.ini`.
 //! - `fetch`: HTTPS requests through curl.exe.
@@ -24,9 +27,9 @@ use std::error::Error;
 use std::path::Path;
 
 use news::combine_headlines;
-use output::merge_and_write;
+use output::{merge_and_write, Update};
 use settings::{read_settings, DataSourceSettings};
-use weather::{parse_weather_response, weather_url};
+use weather::{parse_sky_response, parse_weather_response, weather_url};
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
 
@@ -39,8 +42,10 @@ const MAX_CALENDAR_BYTES: usize = 16 * 1_048_576;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RefreshReport {
-    pub weather_days: usize,
-    pub news_items: usize,
+    /// `None` when weather is off or could not be read.
+    pub weather_days: Option<usize>,
+    /// `None` when news is off or could not be read.
+    pub news_items: Option<usize>,
     /// Event lines written from the calendars, or `None` when no calendar is
     /// configured or reading one failed (the previous events were kept).
     pub calendar_events: Option<usize>,
@@ -52,19 +57,116 @@ pub fn refresh(
     logger: &mut Logger,
 ) -> AppResult<RefreshReport> {
     let settings = read_settings(config_path)?;
+    let mut failures = Vec::new();
 
-    logger.debug("weather.fetch.started", "source=open-meteo")?;
-    let weather_response = curl_get(&weather_url(&settings), MAX_API_RESPONSE_BYTES)?;
-    let weather_days = parse_weather_response(&weather_response)?;
-    logger.debug(
-        "weather.fetch.completed",
-        &format!("days={}", weather_days.len()),
+    let weather_response = match settings.weather {
+        None => {
+            logger.debug("weather.fetch.skipped", "weather=off")?;
+            None
+        }
+        Some(location) => {
+            logger.debug("weather.fetch.started", "source=open-meteo")?;
+            match fetch_weather(&weather_url(location, &settings.timezone)) {
+                Ok((response, days)) => {
+                    logger.debug("weather.fetch.completed", &format!("days={days}"))?;
+                    Some(Ok(response))
+                }
+                Err(error) => {
+                    logger.error(
+                        "weather.fetch.failed",
+                        &format!("kept_previous_weather=true error={error}"),
+                    )?;
+                    failures.push(format!("weather: {error}"));
+                    Some(Err(()))
+                }
+            }
+        }
+    };
+
+    let headlines = match settings.news_feeds.split_first() {
+        None => {
+            logger.debug("news.fetch.skipped", "news=off")?;
+            None
+        }
+        Some((main_feed, other_feeds)) => match read_news(main_feed, other_feeds, logger) {
+            Ok(headlines) => Some(Ok(headlines)),
+            Err(error) => {
+                logger.error(
+                    "news.fetch.failed",
+                    &format!("kept_previous_news=true error={error}"),
+                )?;
+                failures.push(format!("news: {error}"));
+                Some(Err(()))
+            }
+        },
+    };
+
+    let now = now_local();
+    let today = CalendarDate {
+        year: now.year,
+        month: now.month as u8,
+        day: now.day as u8,
+    };
+    let calendar_events = if settings.calendar_urls.is_empty() {
+        None
+    } else {
+        match read_calendars(&settings, today, logger) {
+            Ok(events) => Some(events),
+            Err(error) => {
+                // The address is secret: log only the error, never the URL.
+                logger.error(
+                    "calendar.fetch.failed",
+                    &format!("kept_previous_events=true error={error}"),
+                )?;
+                failures.push(format!("calendar: {error}"));
+                None
+            }
+        }
+    };
+    let report = merge_and_write(
+        update(&weather_response).map_new(String::as_str),
+        update(&headlines).map_new(Vec::as_slice),
+        calendar_events.as_ref(),
+        output_path,
+        today,
+        &now_utc_timestamp(),
     )?;
+    // The file is written with what could be read; the run still fails so
+    // the task history shows that something stayed old.
+    if !failures.is_empty() {
+        return Err(format!(
+            "kept the previous data for what failed ({})",
+            failures.join("; ")
+        )
+        .into());
+    }
+    Ok(report)
+}
 
-    let (main_feed, other_feeds) = settings
-        .news_feeds
-        .split_first()
-        .ok_or("no news feed is configured")?;
+/// `None` is a source turned off, `Err` one that failed.
+fn update<T>(result: &Option<Result<T, ()>>) -> Update<&T> {
+    match result {
+        None => Update::Off,
+        Some(Err(())) => Update::Keep,
+        Some(Ok(value)) => Update::New(value),
+    }
+}
+
+/// The forecast response, checked before it is used; and its day count.
+fn fetch_weather(url: &str) -> AppResult<(String, usize)> {
+    let response = curl_get(url, MAX_API_RESPONSE_BYTES)?;
+    let days = parse_weather_response(&response)?.len();
+    parse_sky_response(&response)?;
+    Ok((response, days))
+}
+
+/// Headlines from the main feed, topped up from the others. Fails only when
+/// the main feed cannot be read.
+fn read_news(
+    main_feed: &str,
+    other_feeds: &[String],
+    logger: &mut Logger,
+) -> AppResult<Vec<String>> {
     logger.debug("news.fetch.started", "feed=1")?;
     let top_headlines = parse_nhk_rss(&curl_get(main_feed, MAX_API_RESPONSE_BYTES)?)?;
     let mut category_headlines = Vec::new();
@@ -89,37 +191,7 @@ pub fn refresh(
             category_headlines.len()
         ),
     )?;
-
-    let now = now_local();
-    let today = CalendarDate {
-        year: now.year,
-        month: now.month as u8,
-        day: now.day as u8,
-    };
-    let calendar_events = if settings.calendar_urls.is_empty() {
-        None
-    } else {
-        match read_calendars(&settings, today, logger) {
-            Ok(events) => Some(events),
-            Err(error) => {
-                // The address is secret: log only the error, never the URL.
-                logger.error(
-                    "calendar.fetch.failed",
-                    &format!("kept_previous_events=true error={error}"),
-                )?;
-                None
-            }
-        }
-    };
-    let report = merge_and_write(
-        &weather_response,
-        &headlines,
-        calendar_events.as_ref(),
-        output_path,
-        today,
-        &now_utc_timestamp(),
-    )?;
-    Ok(report)
+    Ok(headlines)
 }
 
 /// Event lines for the 21 days on screen, from every configured calendar.

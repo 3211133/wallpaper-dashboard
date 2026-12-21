@@ -1,4 +1,4 @@
-use super::settings::DataSourceSettings;
+use super::settings::Location;
 use crate::calendar::CalendarDate;
 use crate::data::json::{self, array, into_object, number, string, take, JsonValue};
 use crate::data::DaySky;
@@ -9,15 +9,15 @@ type AppResult<T> = Result<T, Box<dyn Error>>;
 
 const FORECAST_DAYS: usize = 16;
 
-pub(super) fn weather_url(settings: &DataSourceSettings) -> String {
+pub(super) fn weather_url(location: Location, timezone: &str) -> String {
     format!(
         "https://api.open-meteo.com/v1/forecast?latitude={:.5}&longitude={:.5}&daily={}&forecast_days={FORECAST_DAYS}&timezone={}&temperature_unit=celsius",
-        settings.latitude,
-        settings.longitude,
+        location.latitude,
+        location.longitude,
         super::fetch::url_encode(
             "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"
         ),
-        super::fetch::url_encode(&settings.timezone),
+        super::fetch::url_encode(timezone),
     )
 }
 
