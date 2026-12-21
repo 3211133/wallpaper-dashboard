@@ -1,6 +1,8 @@
 //! Small vector weather icons, drawn with 4x4 supersampled anti-aliasing so
 //! they stay crisp at any size without bundled images or emoji fonts.
 
+use crate::layout::IconColors;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WeatherIcon {
     Sun,
@@ -38,13 +40,6 @@ pub fn icon_for_weather(text: &str) -> Option<WeatherIcon> {
 
 use super::vector::{paint, Layer, Shape};
 
-const SUN: [u8; 3] = [250, 196, 72];
-const CLOUD: [u8; 3] = [206, 216, 230];
-const DARK_CLOUD: [u8; 3] = [150, 162, 180];
-const RAIN: [u8; 3] = [104, 168, 245];
-const SNOW: [u8; 3] = [240, 246, 255];
-const FOG: [u8; 3] = [170, 182, 198];
-
 /// Cloud outline in unit space, moved by (dx, dy) and scaled by `scale`.
 fn cloud(dx: f32, dy: f32, scale: f32) -> Vec<Shape> {
     let point = |x: f32, y: f32| (dx + x * scale, dy + y * scale);
@@ -68,7 +63,7 @@ fn cloud(dx: f32, dy: f32, scale: f32) -> Vec<Shape> {
     ]
 }
 
-fn sun(cx: f32, cy: f32, radius: f32) -> Vec<Layer> {
+fn sun(cx: f32, cy: f32, radius: f32, colors: &IconColors) -> Vec<Layer> {
     let rays = (0..8)
         .map(|index| {
             let angle = index as f32 * std::f32::consts::FRAC_PI_4;
@@ -84,11 +79,11 @@ fn sun(cx: f32, cy: f32, radius: f32) -> Vec<Layer> {
         .collect();
     vec![
         Layer {
-            color: SUN,
+            color: colors.sun,
             shapes: rays,
         },
         Layer {
-            color: SUN,
+            color: colors.sun,
             shapes: vec![Shape::Circle {
                 x: cx,
                 y: cy,
@@ -98,9 +93,9 @@ fn sun(cx: f32, cy: f32, radius: f32) -> Vec<Layer> {
     ]
 }
 
-fn drops(positions: &[(f32, f32)], length: f32, width: f32) -> Layer {
+fn drops(positions: &[(f32, f32)], length: f32, width: f32, colors: &IconColors) -> Layer {
     Layer {
-        color: RAIN,
+        color: colors.rain,
         shapes: positions
             .iter()
             .map(|&(x, y)| Shape::Capsule {
@@ -114,24 +109,24 @@ fn drops(positions: &[(f32, f32)], length: f32, width: f32) -> Layer {
     }
 }
 
-fn layers(icon: WeatherIcon) -> Vec<Layer> {
+fn layers(icon: WeatherIcon, colors: &IconColors) -> Vec<Layer> {
     let high_cloud = || cloud(0.0, -0.12, 1.0);
     match icon {
-        WeatherIcon::Sun => sun(0.5, 0.5, 0.22),
+        WeatherIcon::Sun => sun(0.5, 0.5, 0.22, colors),
         WeatherIcon::Cloud => vec![Layer {
-            color: CLOUD,
+            color: colors.cloud,
             shapes: cloud(0.0, 0.0, 1.0),
         }],
         WeatherIcon::PartlyCloudy => {
-            let mut layers = sun(0.36, 0.36, 0.15);
+            let mut layers = sun(0.36, 0.36, 0.15, colors);
             layers.push(Layer {
-                color: CLOUD,
+                color: colors.cloud,
                 shapes: cloud(0.12, 0.14, 0.88),
             });
             layers
         }
         WeatherIcon::Fog => vec![Layer {
-            color: FOG,
+            color: colors.fog,
             shapes: [0.32, 0.5, 0.68]
                 .iter()
                 .enumerate()
@@ -149,38 +144,44 @@ fn layers(icon: WeatherIcon) -> Vec<Layer> {
         }],
         WeatherIcon::Drizzle => vec![
             Layer {
-                color: CLOUD,
+                color: colors.cloud,
                 shapes: high_cloud(),
             },
             drops(
                 &[(0.36, 0.76), (0.56, 0.76), (0.46, 0.88), (0.66, 0.88)],
                 0.03,
                 0.035,
+                colors,
             ),
         ],
         WeatherIcon::Rain => vec![
             Layer {
-                color: CLOUD,
+                color: colors.cloud,
                 shapes: high_cloud(),
             },
-            drops(&[(0.38, 0.72), (0.56, 0.72), (0.74, 0.72)], 0.18, 0.04),
+            drops(
+                &[(0.38, 0.72), (0.56, 0.72), (0.74, 0.72)],
+                0.18,
+                0.04,
+                colors,
+            ),
         ],
         WeatherIcon::Showers => {
-            let mut layers = sun(0.34, 0.28, 0.13);
+            let mut layers = sun(0.34, 0.28, 0.13, colors);
             layers.push(Layer {
-                color: CLOUD,
+                color: colors.cloud,
                 shapes: cloud(0.1, -0.04, 0.88),
             });
-            layers.push(drops(&[(0.44, 0.74), (0.64, 0.74)], 0.16, 0.04));
+            layers.push(drops(&[(0.44, 0.74), (0.64, 0.74)], 0.16, 0.04, colors));
             layers
         }
         WeatherIcon::Snow => vec![
             Layer {
-                color: CLOUD,
+                color: colors.cloud,
                 shapes: high_cloud(),
             },
             Layer {
-                color: SNOW,
+                color: colors.snow,
                 shapes: [
                     (0.34, 0.76),
                     (0.54, 0.76),
@@ -195,11 +196,11 @@ fn layers(icon: WeatherIcon) -> Vec<Layer> {
         ],
         WeatherIcon::Thunder => vec![
             Layer {
-                color: DARK_CLOUD,
+                color: colors.dark_cloud,
                 shapes: high_cloud(),
             },
             Layer {
-                color: SUN,
+                color: colors.sun,
                 shapes: vec![
                     Shape::Triangle([(0.56, 0.6), (0.38, 0.8), (0.52, 0.8)]),
                     Shape::Triangle([(0.5, 0.76), (0.62, 0.76), (0.44, 0.98)]),
@@ -210,6 +211,7 @@ fn layers(icon: WeatherIcon) -> Vec<Layer> {
 }
 
 /// Draws `icon` into an RGB canvas inside the square at (x, y) with side `size`.
+#[allow(clippy::too_many_arguments)]
 pub fn draw(
     pixels: &mut [u8],
     canvas_width: u32,
@@ -218,6 +220,7 @@ pub fn draw(
     y: i32,
     size: i32,
     icon: WeatherIcon,
+    colors: &IconColors,
 ) {
     paint(
         pixels,
@@ -226,7 +229,7 @@ pub fn draw(
         x,
         y,
         size,
-        &layers(icon),
+        &layers(icon, colors),
     );
 }
 
@@ -264,7 +267,16 @@ mod tests {
             WeatherIcon::Thunder,
         ] {
             let mut pixels = vec![0u8; 40 * 40 * 3];
-            draw(&mut pixels, 40, 40, 10, 10, 20, icon);
+            draw(
+                &mut pixels,
+                40,
+                40,
+                10,
+                10,
+                20,
+                icon,
+                &crate::layout::IconColors::default(),
+            );
             let painted = |x: usize, y: usize| pixels[(y * 40 + x) * 3..][..3] != [0, 0, 0];
             assert!(
                 (10..30).any(|y| (10..30).any(|x| painted(x, y))),

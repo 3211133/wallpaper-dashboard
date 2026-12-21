@@ -35,7 +35,7 @@
 
 `wallpaper-dashboard init [--config <path>] [-debug | --debug]`
 
-設定雛形を新規作成する。既定パスは `dashboard.ini`。雛形には幅・高さと `wallpaper_mode=per-monitor` が入る。ファイルがすでにある場合は上書きせず失敗する。
+設定雛形を新規作成する。既定パスは `dashboard.ini`。雛形には幅・高さ、`wallpaper_mode=per-monitor`、`holidays=japan` が入る。`holidays=none` で日本の祝日を出さず、`holiday=2026-12-29 年末休み`（複数行可、名前は省略可）で自分の休日を祝日と同じ赤で出す。ファイルがすでにある場合は上書きせず失敗する。
 
 ### `render`
 
@@ -73,7 +73,7 @@
 
 `wallpaper-dashboard refresh-data [--config <data-sources.ini>] [--output <path>] [-debug | --debug]`
 
-Open-Meteoの天気予報とNHKニュースRSSを取得し、既定では `data/calendar-dashboard-data-v2.json` を更新する。`--config` は `data-sources.ini` を指し、`latitude`, `longitude`, `timezone` を設定する。`weather=off` / `news=off` でそれぞれ取得をやめられ、オフの取得元には接続しない（`weather=off` なら緯度・経度は不要）。両方オフでカレンダーも無ければ通信しない。ニュース取得にAPIキーは不要。`news_feed`（複数可、先頭が必須のフィード）でニュースの取得元を変えられ、省略時はNHKの5フィード。`calendar_ics_url`（複数可）があれば、iCalの予定で画面の21日分の `events` を置き換える。取得元はそれぞれ独立していて、どれかが失敗してもその分だけ前回の内容を残し、他は更新する（[google-calendar-ical-v1.md](google-calendar-ical-v1.md)）。このとき終了コードは失敗になり、`generated_at` も前回のままなので古さの表示が隠れない。JSON検証に失敗した場合は、前回の出力を置き換えない。
+Open-Meteoの天気予報とNHKニュースRSSを取得し、既定では `data/calendar-dashboard-data-v2.json` を更新する。`--config` は `data-sources.ini` を指し、`latitude`, `longitude`, `timezone` を設定する。`temperature_unit=fahrenheit` で気温を華氏にでき（既定 `celsius`）、`stale_after_hours`（1〜720、既定36）で「データが古い」と出すまでの時間を変えられる。天気は取得した全日（最大16日）を書き、どの週に出すかはレイアウトの `<week weather>` で決める。`weather=off` / `news=off` でそれぞれ取得をやめられ、オフの取得元には接続しない（`weather=off` なら緯度・経度は不要）。両方オフでカレンダーも無ければ通信しない。ニュース取得にAPIキーは不要。`news_feed`（複数可、先頭が必須のフィード）でニュースの取得元を変えられ、省略時はNHKの5フィード。`calendar_ics_url`（複数可）があれば、iCalの予定で画面の21日分の `events` を置き換える。取得元はそれぞれ独立していて、どれかが失敗してもその分だけ前回の内容を残し、他は更新する（[google-calendar-ical-v1.md](google-calendar-ical-v1.md)）。このとき終了コードは失敗になり、`generated_at` も前回のままなので古さの表示が隠れない。JSON検証に失敗した場合は、前回の出力を置き換えない。
 
 ### `install-data-schedule`、`data-schedule-status`、`remove-data-schedule`
 

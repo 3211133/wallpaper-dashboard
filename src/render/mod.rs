@@ -13,7 +13,7 @@ mod vector;
 pub mod weather_icon;
 mod week;
 
-use crate::calendar::{current_three_weeks, CalendarDate};
+use crate::calendar::{three_weeks, CalendarDate};
 use crate::clock::LocalDateTime;
 use crate::config::Config;
 use crate::data::CalendarSnapshot;
@@ -21,6 +21,8 @@ use crate::layout::{Layout, NodeKind};
 use canvas::{percentage_pixels, Canvas};
 use std::error::Error;
 use std::path::Path;
+
+pub(crate) use canvas::has_pixel_glyph;
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
 
@@ -48,7 +50,7 @@ pub fn render_bmp(
         month: clock.month as u8,
         day: clock.day as u8,
     };
-    let dates = current_three_weeks(today);
+    let dates = three_weeks(today, layout.week_start);
 
     for item in &placed {
         let region = item.region;
@@ -80,6 +82,7 @@ pub fn render_bmp(
                 &dates,
                 today,
                 calendar,
+                &config.holidays,
                 height,
             )?,
             NodeKind::News(news) => {

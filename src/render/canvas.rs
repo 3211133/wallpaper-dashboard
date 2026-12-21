@@ -204,6 +204,11 @@ pub(super) fn draw_calendar_line(
     Ok(())
 }
 
+/// Whether the 5x7 bitmap digits can draw `character`.
+pub(crate) fn has_pixel_glyph(character: char) -> bool {
+    character == '?' || glyph(character) != glyph('?')
+}
+
 /// 5x7 bitmap glyphs for the clock, dates and battery levels.
 fn glyph(character: char) -> [u8; 7] {
     match character {
@@ -227,6 +232,9 @@ fn glyph(character: char) -> [u8; 7] {
         'm' => [0, 0, 26, 21, 21, 17, 17],
         'G' => [14, 17, 16, 23, 17, 17, 15],
         'T' => [31, 4, 4, 4, 4, 4, 4],
+        'A' => [14, 17, 17, 31, 17, 17, 17],
+        'P' => [30, 17, 17, 30, 16, 16, 16],
+        'M' => [17, 27, 21, 21, 17, 17, 17],
         '°' => [12, 18, 18, 12, 0, 0, 0],
         ' ' => [0; 7],
         _ => [14, 17, 1, 2, 4, 0, 4],

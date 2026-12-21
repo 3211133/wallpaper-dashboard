@@ -8,12 +8,45 @@ pub struct LocalDateTime {
 }
 
 impl LocalDateTime {
-    pub fn date_label(self) -> String {
-        format!("{:04}/{:02}/{:02}", self.year, self.month, self.day)
+    /// Fills a date template: {yyyy} {yy} {M} {MM} {d} {dd} {ddd}.
+    pub fn format_date(self, template: &str) -> Result<String, String> {
+        let date = crate::calendar::CalendarDate {
+            year: self.year,
+            month: self.month as u8,
+            day: self.day as u8,
+        };
+        let weekday = ["月", "火", "水", "木", "金", "土", "日"][date.weekday_monday_zero()];
+        crate::layout::fill_template(
+            template,
+            &[
+                ("yyyy", &format!("{:04}", self.year)),
+                ("yy", &format!("{:02}", self.year % 100)),
+                ("M", &self.month.to_string()),
+                ("MM", &format!("{:02}", self.month)),
+                ("d", &self.day.to_string()),
+                ("dd", &format!("{:02}", self.day)),
+                ("ddd", weekday),
+            ],
+        )
     }
 
-    pub fn time_label(self) -> String {
-        format!("{:02}:{:02}", self.hour, self.minute)
+    /// Fills a time template: {H} {HH} {h} {hh} {mm} {ampm}.
+    pub fn format_time(self, template: &str) -> Result<String, String> {
+        let twelve = match self.hour % 12 {
+            0 => 12,
+            hour => hour,
+        };
+        crate::layout::fill_template(
+            template,
+            &[
+                ("H", &self.hour.to_string()),
+                ("HH", &format!("{:02}", self.hour)),
+                ("h", &twelve.to_string()),
+                ("hh", &format!("{twelve:02}")),
+                ("mm", &format!("{:02}", self.minute)),
+                ("ampm", if self.hour < 12 { "AM" } else { "PM" }),
+            ],
+        )
     }
 }
 

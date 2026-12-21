@@ -33,7 +33,7 @@ JSONはUTF-8で最大1 MiB。`generated_at` はタイムゾーン付きRFC 3339�
 | `schema_version` | integer | 必須。`2` のみ受け付ける。 |
 | `generated_at` | string | 必須。共通入力契約と同じRFC 3339検証を行う。 |
 | `stale_after_seconds` | integer | 任意。省略時は3600秒。0〜31,536,000。0で全体の古さ判定を無効化する。 |
-| `days` | array | 必須。0〜21件。 |
+| `days` | array | 必須。0〜27件。`refresh-data` は、週が日曜始まりでも月曜始まりでも画面の3週間がそろう範囲（22日、日曜は27日）を書く。 |
 | `days[].date` | string | 必須。実在する日付の `YYYY-MM-DD`。1〜9999年。重複不可。 |
 | `days[].weather` | string または null | 必須。文字列は最大120文字。単位や記法は表示元に任せる。 |
 | `days[].events` | string array | 必須。0〜5件、各最大180文字。 |

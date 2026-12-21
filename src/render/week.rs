@@ -2,9 +2,9 @@
 
 use super::canvas::{draw_calendar_line, frame_width, mix, percentage_pixels, Canvas};
 use super::weather_icon;
-use crate::calendar::CalendarDate;
+use crate::calendar::{CalendarDate, Holidays};
 use crate::data::CalendarSnapshot;
-use crate::layout::{Layout, PixelRegion, WeekLayout};
+use crate::layout::{fill_template, Layout, PixelRegion, WeekLayout};
 use std::error::Error;
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
@@ -19,6 +19,7 @@ pub(super) fn draw_week(
     dates: &[CalendarDate],
     today: CalendarDate,
     calendar: Option<&CalendarSnapshot>,
+    holidays: &Holidays,
     canvas_height: i32,
 ) -> AppResult<()> {
     let week_index = usize::from(week.offset);
@@ -54,7 +55,7 @@ pub(super) fn draw_week(
         let text_width = (column_width - padding * 2).max(1);
         let mut text_y = cell_y + padding;
         let text_bottom = cell_y + cell_height - padding;
-        let holiday = date.holiday_name();
+        let holiday = holidays.name(date);
         let day_color = if holiday.is_some() || date.is_sunday() {
             layout.holiday
         } else if date.is_saturday() {
@@ -99,7 +100,7 @@ pub(super) fn draw_week(
             fade(day_color),
         );
         text_y += number_font + 6;
-        if let Some(name) = holiday {
+        if let Some(name) = holiday.filter(|name| !name.is_empty()) {
             draw_calendar_line(
                 canvas,
                 text_x,
@@ -128,6 +129,7 @@ pub(super) fn draw_week(
                 weather_font,
                 fade(layout.accent),
                 weather,
+                &layout.icons,
             )?;
         }
         let text_bottom = if week.show_weather {
@@ -161,7 +163,7 @@ pub(super) fn draw_week(
                         canvas,
                         info_font,
                         layout.muted,
-                        &format!("ほか{hidden_count}件"),
+                        &fill_template(&week.more_text, &[("n", &hidden_count.to_string())])?,
                     )?;
                 }
             }
@@ -206,6 +208,7 @@ fn weather_corner_height(font_height: i32) -> i32 {
 /// Weather icon with the temperatures to its left, e.g. 9° / 5° [icon],
 /// right-aligned on the cell's bottom edge. Unknown conditions keep their
 /// text.
+#[allow(clippy::too_many_arguments)]
 fn draw_weather_corner(
     canvas: &mut Canvas,
     x: i32,
@@ -214,6 +217,7 @@ fn draw_weather_corner(
     font_height: i32,
     color: [u8; 3],
     weather: &str,
+    icon_colors: &crate::layout::IconColors,
 ) -> AppResult<()> {
     let icon_size = weather_icon_size(font_height);
     let top = bottom - icon_size;
@@ -233,6 +237,7 @@ fn draw_weather_corner(
         top,
         icon_size,
         icon,
+        icon_colors,
     );
     // "12° / 7°" -> "12°/7°" in the bitmap digits the dates use, a size
     // smaller if it would not fit.

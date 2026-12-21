@@ -1,6 +1,6 @@
 use super::weather::{parse_sky_response, parse_weather_response};
 use super::RefreshReport;
-use crate::calendar::{current_three_weeks, CalendarDate};
+use crate::calendar::{data_window, CalendarDate};
 use crate::data::json::quote;
 use crate::data::{parse_data, DaySky};
 use std::collections::HashMap;
@@ -12,11 +12,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
 
-const DISPLAY_DAYS: i32 = 21;
-/// Weather is shown for this week and next week only; the week after is
-/// too far out for a useful forecast.
-const WEATHER_DAYS: usize = 14;
-const STALE_AFTER_SECONDS: u32 = 129_600;
 const WEATHER_ATTRIBUTION: &str =
     "Weather: Open-Meteo (CC BY 4.0) https://open-meteo.com/en/license";
 
@@ -47,6 +42,7 @@ pub fn merge_and_write(
     output_path: &Path,
     today: CalendarDate,
     generated_at: &str,
+    stale_after_seconds: u32,
 ) -> AppResult<RefreshReport> {
     let weather = match weather_response {
         Update::New(response) => Update::New((
@@ -79,6 +75,7 @@ pub fn merge_and_write(
         calendar_events,
         today,
         generated_at,
+        stale_after_seconds,
     );
     parse_data(&json).map_err(|error| format!("generated JSON v2 is invalid: {error}"))?;
     write_atomic(output_path, json.as_bytes())?;
@@ -150,20 +147,21 @@ fn build_calendar_json(
     calendar_events: Option<&HashMap<CalendarDate, Vec<String>>>,
     today: CalendarDate,
     generated_at: &str,
+    stale_after_seconds: u32,
 ) -> String {
-    let days = current_three_weeks(today)
+    // Every forecast day in the window is kept; the layout chooses which
+    // weeks show it.
+    let days = data_window(today)
         .into_iter()
-        .take(DISPLAY_DAYS as usize)
-        .enumerate()
-        .map(|(index, date)| {
+        .map(|date| {
             let previous = existing.get(&date);
             // Past days keep the forecast they had; the API only covers
             // today on. Without a new forecast every day keeps its own.
             let fresh = match weather {
-                Update::New(forecast) if index < WEATHER_DAYS && date >= today => Some(forecast),
+                Update::New(forecast) if date >= today => Some(forecast),
                 _ => None,
             };
-            let kept = index < WEATHER_DAYS && !matches!(weather, Update::Off);
+            let kept = !matches!(weather, Update::Off);
             let day_weather = match fresh {
                 Some((forecasts, _)) => forecasts.get(&date),
                 None if kept => previous.and_then(|day| day.weather.as_ref()),
@@ -211,7 +209,7 @@ fn build_calendar_json(
         format!(",\"weather_attribution\":{}", quote(WEATHER_ATTRIBUTION))
     };
     format!(
-        "{{\"schema_version\":2,\"generated_at\":{},\"stale_after_seconds\":{STALE_AFTER_SECONDS}{attribution},\"days\":[{}],\"news\":[{}]}}",
+        "{{\"schema_version\":2,\"generated_at\":{},\"stale_after_seconds\":{stale_after_seconds}{attribution},\"days\":[{}],\"news\":[{}]}}",
         quote(generated_at),
         days,
         news
