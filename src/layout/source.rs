@@ -89,7 +89,7 @@ pub(crate) fn parse_source(source: &str) -> Result<Layout, String> {
             version.line,
             version.column,
             "version 1 (fixed x/y/width/height slots) is no longer supported; \
-             rewrite it with <row>/<column> and weight (see docs/layout-source-v2.md)",
+             rewrite it with <row>/<column> and weight (see the layout-source-v2 page in the wiki)",
         ));
     }
     if version.value != SOURCE_VERSION {

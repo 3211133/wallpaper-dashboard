@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Schema for the layout XML, version 2 (docs/layout-source-v2.md).
+  Schema for the layout XML, version 2 (the layout-source-v2 page in the project wiki).
   Editors that understand XSD (VS Code with the XML extension, Visual Studio,
   JetBrains IDEs) use it for completion, hover help and checking while you
   type. compile-layout remains the final check: it also enforces the numeric
