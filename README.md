@@ -4,49 +4,11 @@ Windows用の壁紙ダッシュボードです。編集可能なXMLレイアウ�
 
 ## リリース版を使う（ビルド不要）
 
-[Releases](https://github.com/3211133/wallpaper-dashboard/releases) から `wallpaper-dashboard-<版>-windows-x64.zip` を取り、置きっぱなしにできるフォルダーへ展開します。定期タスクは展開したフォルダーと中の実行ファイルを指すので、登録後は移動しないでください。そのフォルダーでPowerShellを開いて次を実行します。
-
-```powershell
-.\wallpaper-dashboard.exe init
-```
-
-```powershell
-Copy-Item examples\data-sources.ini.example data-sources.ini
-```
-
-`data-sources.ini` に緯度・経度（必要ならGoogleカレンダーのiCal URL）を書いてから、データを取り、2つの定期タスクを登録します。天気やニュースが要らなければ `weather=off` / `news=off` を書くと、そこには接続しません。
-
-```powershell
-.\wallpaper-dashboard.exe refresh-data
-```
-
-```powershell
-.\wallpaper-dashboard.exe install-data-schedule --at 02:00 --interval-hours 1
-```
-
-```powershell
-.\wallpaper-dashboard.exe install-schedule --data data/calendar-dashboard-data-v2.json --interval-minutes 1
-```
-
-`weather=off` と `news=off` を両方書き、カレンダーのURLも書かなければ、上の手順のまま一切通信しません（予定は `data/calendar-dashboard-data-v2.json` に手で書けば残ります）。空になったニュース欄と「今日の空」欄は、`layouts/calendar-dashboard.xml` から `<news>` と `<sky>` を消して `compile-layout` すると消え、そのぶんカレンダーが広がります。
-
-署名していない実行ファイルのため、初回にSmartScreenの警告が出ることがあります。代わりに、zipがこのリポジトリのGitHub Actionsでビルドされたことを次の方法で確かめられます。
-
-- 出どころの証明（要 [GitHub CLI](https://cli.github.com/)）：成功すると、ビルドしたワークフローとコミットが表示されます。
-
-  ```powershell
-  gh attestation verify wallpaper-dashboard-<版>-windows-x64.zip --repo 3211133/wallpaper-dashboard
-  ```
-
-- 指紋の照合：表示された値が、リリースに添付した `SHA256SUMS.txt` の値と同じなら、zipは公開時から変わっていません。
-
-  ```powershell
-  (Get-FileHash wallpaper-dashboard-<版>-windows-x64.zip -Algorithm SHA256).Hash
-  ```
+[Releases](https://github.com/3211133/wallpaper-dashboard/releases) から `wallpaper-dashboard-<版>-windows-x64.zip` を取り、置きっぱなしにできるフォルダーへ展開します。使い方はzipの `README.md`（[docs/user-guide.md](docs/user-guide.md) と同じもの）にあります。
 
 以下の `cargo run --release --offline --` は、リリース版では `.\wallpaper-dashboard.exe` に読み替えます。
 
-### リリースの作り方
+## リリースの作り方
 
 GitHubの **Actions > release > Run workflow** で、ブランチは `main` のまま、上げる位置（`patch` / `minor` / `major`）を選んで実行します。いちばん大きい `vX.Y.Z` タグから次の版を計算し、`main` の最新コミットをWindowsでテスト・ビルドして、zipを付けたリリースを公開します。タグはリリースを公開するときに、ビルドしたコミットへ付きます。
 
@@ -66,6 +28,7 @@ git push origin v1.2.3
 
 - ビルドは読み取り専用の権限で動かし、リリースを作る権限は、クレートのコードを動かさない最後の段階だけに渡します。依存クレートのビルド処理が乗っ取られても、リリースは書き換えられません。
 - zipには出どころの証明（GitHubのartifact attestation）と `SHA256SUMS.txt` を付けます。
+- zipに入れるのは [tools/package-release.ps1](tools/package-release.ps1) に1つずつ書いたファイルだけです（実行ファイル、フォント、レイアウト、設定のひな形、使い方）。どのファイルにもユーザーのプロファイルのパス（`C:\Users\<名前>`）が無いことを確かめてから詰め、実行ファイルはそのパスを `~` に置き換えてビルドします。
 - 使うGitHub Actionsはコミットの固定ID（SHA）で指定し、Dependabotが更新します。
 - 依存クレートは [deny.toml](deny.toml) の規則（既知の脆弱性、取り下げ済みの版、ライセンス、取得元はcrates.ioのみ）で、プルリクエストごと・毎週・リリース前に `cargo-deny` で検査します。zipの中身は [tools/package-release.ps1](tools/package-release.ps1) が決め、`cargo build --release` の後に手元で実行しても同じzipが `dist\` にできます。
 

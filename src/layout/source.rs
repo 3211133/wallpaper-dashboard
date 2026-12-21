@@ -1,11 +1,12 @@
 //! Reads the editable layout XML (version 2): nested `<row>` / `<column>`
 //! containers whose children share space by `weight`.
 
+use crate::clock::LocalDateTime;
 use crate::data::MAX_NEWS_ITEMS;
 use crate::layout::{
-    color_string, format_percent, parse_color, parse_percent, BatteryLayout, ClockLayout,
-    ClockStyle, Direction, Layout, NewsLayout, Node, NodeKind, SkyLayout, Stack, SystemLayout,
-    WeekLayout,
+    color_string, fill_template, format_percent, parse_color, parse_percent, BatteryLayout,
+    ClockLayout, ClockStyle, Direction, IconColors, Layout, NewsLayout, Node, NodeKind, SkyLayout,
+    Stack, SystemItem, SystemLayout, WeekLayout, WeekStart, DEFAULT_MOON_NAMES, MOON_PHASES,
 };
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -24,6 +25,8 @@ const DEFAULT_HOLIDAY: [u8; 3] = [240, 120, 120];
 const DEFAULT_WARNING: [u8; 3] = [240, 177, 70];
 const DEFAULT_CRITICAL: [u8; 3] = [232, 91, 91];
 const DEFAULT_FONT: &str = "DotGothic16";
+/// Longest label, title or message a layout may set.
+const MAX_TEXT_CHARS: usize = 40;
 /// Reference size used by compile-layout to catch layouts that cannot fit.
 const CHECK_WIDTH: u32 = 1_920;
 const CHECK_HEIGHT: u32 = 1_080;
@@ -111,6 +114,22 @@ pub(crate) fn parse_source(source: &str) -> Result<Layout, String> {
         inner_padding: match root.attributes.get("inner-padding") {
             Some(_) => Some(length_attribute(&root, "inner-padding")?),
             None => None,
+        },
+        week_start: match choice_attribute(&root, "week-start", &["sunday", "monday"])? {
+            Some("monday") => WeekStart::Monday,
+            _ => WeekStart::Sunday,
+        },
+        icons: {
+            let default = IconColors::default();
+            IconColors {
+                sun: optional_color_attribute(&root, "icon-sun", default.sun)?,
+                cloud: optional_color_attribute(&root, "icon-cloud", default.cloud)?,
+                dark_cloud: optional_color_attribute(&root, "icon-dark-cloud", default.dark_cloud)?,
+                rain: optional_color_attribute(&root, "icon-rain", default.rain)?,
+                snow: optional_color_attribute(&root, "icon-snow", default.snow)?,
+                fog: optional_color_attribute(&root, "icon-fog", default.fog)?,
+                moon: optional_color_attribute(&root, "icon-moon", default.moon)?,
+            }
         },
         root: Stack {
             direction: Direction::Column,
@@ -216,6 +235,17 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
                 font_size: font_attribute(element, "font-size")?,
                 warning_at: warning_at as u8,
                 critical_at: critical_at as u8,
+                items: system_items(element)?,
+                drives: drives_attribute(element)?,
+                cpu_label: text_attribute(element, "cpu-label", "CPU")?,
+                memory_label: text_attribute(element, "memory-label", "メモリ")?,
+                disk_label: template_attribute(
+                    element,
+                    "disk-label",
+                    "{drive}: 空き",
+                    &[("drive", "C")],
+                )?,
+                uptime_label: text_attribute(element, "uptime-label", "起動から")?,
             })
         }
         "sky" => {
@@ -236,6 +266,10 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
                 font_size: font_attribute(element, "font-size")?,
                 rain_highlight_at: integer_attribute(element, "rain-highlight-at", 0, 101)?
                     .unwrap_or(50) as u8,
+                rain_label: text_attribute(element, "rain-label", "降水確率")?,
+                sunrise_label: text_attribute(element, "sunrise-label", "日の出")?,
+                sunset_label: text_attribute(element, "sunset-label", "日の入り")?,
+                moon_names: moon_names_attribute(element)?,
             })
         }
         "battery" => {
@@ -270,10 +304,30 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
                     }
                 },
             };
+            let (default_date, default_time) = match style {
+                ClockStyle::Pixel => ("{yyyy}/{MM}/{dd}", "{HH}:{mm}"),
+                ClockStyle::Thin => ("{M}月{d}日", "{HH}:{mm}"),
+            };
+            let date_format = clock_format_attribute(
+                element,
+                "date-format",
+                default_date,
+                style,
+                LocalDateTime::format_date,
+            )?;
+            let time_format = clock_format_attribute(
+                element,
+                "time-format",
+                default_time,
+                style,
+                LocalDateTime::format_time,
+            )?;
             NodeKind::Clock(ClockLayout {
                 style,
                 date_size: font_attribute(element, "date-size")?,
                 time_size: font_attribute(element, "time-size")?,
+                date_format,
+                time_format,
             })
         }
         "week" => {
@@ -308,6 +362,7 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
                     Some(_) => font_attribute(element, "weather-size")?,
                     None => detail_size,
                 },
+                more_text: template_attribute(element, "more-text", "ほか{n}件", &[("n", "3")])?,
             })
         }
         "news" => {
@@ -330,6 +385,8 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
                     .ok_or_else(|| missing(element, "max-items"))?
                     as usize,
                 columns: integer_attribute(element, "columns", 1, 4)?.unwrap_or(1) as u8,
+                empty_text: text_attribute(element, "empty-text", "ニュースなし")?,
+                stale_text: text_attribute(element, "stale-text", "データが古い")?,
             })
         }
         _ => {
@@ -359,7 +416,9 @@ pub fn to_xml(layout: &Layout) -> String {
         "<!-- Compiled by wallpaper-dashboard compile-layout. Edit the source XML instead. -->\n\
          <wallpaper version=\"{SOURCE_VERSION}\" background=\"{}\" panel=\"{}\" accent=\"{}\" \
          text=\"{}\" muted=\"{}\" saturday=\"{}\" holiday=\"{}\" warning=\"{}\" critical=\"{}\" \
-         font=\"{}\"{} padding=\"{}\" gap=\"{}\">\n",
+         font=\"{}\"{} week-start=\"{}\" icon-sun=\"{}\" icon-cloud=\"{}\" \
+         icon-dark-cloud=\"{}\" icon-rain=\"{}\" icon-snow=\"{}\" icon-fog=\"{}\" \
+         icon-moon=\"{}\" padding=\"{}\" gap=\"{}\">\n",
         color_string(layout.background),
         color_string(layout.panel),
         color_string(layout.accent),
@@ -374,6 +433,14 @@ pub fn to_xml(layout: &Layout) -> String {
             .inner_padding
             .map(|padding| format!(" inner-padding=\"{}\"", format_percent(padding)))
             .unwrap_or_default(),
+        layout.week_start.key(),
+        color_string(layout.icons.sun),
+        color_string(layout.icons.cloud),
+        color_string(layout.icons.dark_cloud),
+        color_string(layout.icons.rain),
+        color_string(layout.icons.snow),
+        color_string(layout.icons.fog),
+        color_string(layout.icons.moon),
         format_percent(layout.root.padding),
         format_percent(layout.root.gap),
     );
@@ -402,39 +469,73 @@ fn write_node(output: &mut String, node: &Node, depth: usize) {
             battery.critical_at
         ),
         NodeKind::Clock(clock) => format!(
-            "style=\"{}\" date-size=\"{}\" time-size=\"{}\"",
+            "style=\"{}\" date-size=\"{}\" time-size=\"{}\" date-format=\"{}\" time-format=\"{}\"",
             clock.style.key(),
             format_percent(clock.date_size),
-            format_percent(clock.time_size)
+            format_percent(clock.time_size),
+            escape_attribute(&clock.date_format),
+            escape_attribute(&clock.time_format)
         ),
         NodeKind::Week(week) => format!(
             "offset=\"{}\" date-size=\"{}\" detail-size=\"{}\" max-events=\"{}\" \
-             weather=\"{}\" weather-size=\"{}\"",
+             weather=\"{}\" weather-size=\"{}\" more-text=\"{}\"",
             week.offset,
             format_percent(week.date_size),
             format_percent(week.detail_size),
             week.max_events,
             if week.show_weather { "show" } else { "hide" },
-            format_percent(week.weather_size)
+            format_percent(week.weather_size),
+            escape_attribute(&week.more_text)
         ),
         NodeKind::Sky(sky) => format!(
-            "title=\"{}\" font-size=\"{}\" rain-highlight-at=\"{}\"",
+            "title=\"{}\" font-size=\"{}\" rain-highlight-at=\"{}\" rain-label=\"{}\" \
+             sunrise-label=\"{}\" sunset-label=\"{}\" moon-names=\"{}\"",
             escape_attribute(&sky.title),
             format_percent(sky.font_size),
-            sky.rain_highlight_at
+            sky.rain_highlight_at,
+            escape_attribute(&sky.rain_label),
+            escape_attribute(&sky.sunrise_label),
+            escape_attribute(&sky.sunset_label),
+            escape_attribute(&sky.moon_names.join(","))
         ),
         NodeKind::System(system) => format!(
-            "font-size=\"{}\" warning-at=\"{}\" critical-at=\"{}\"",
+            "font-size=\"{}\" warning-at=\"{}\" critical-at=\"{}\" items=\"{}\"{} \
+             cpu-label=\"{}\" memory-label=\"{}\" disk-label=\"{}\" uptime-label=\"{}\"",
             format_percent(system.font_size),
             system.warning_at,
-            system.critical_at
+            system.critical_at,
+            system
+                .items
+                .iter()
+                .map(|item| item.key())
+                .collect::<Vec<_>>()
+                .join(" "),
+            system
+                .drives
+                .as_ref()
+                .map(|drives| format!(
+                    " drives=\"{}\"",
+                    drives
+                        .iter()
+                        .map(char::to_string)
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                ))
+                .unwrap_or_default(),
+            escape_attribute(&system.cpu_label),
+            escape_attribute(&system.memory_label),
+            escape_attribute(&system.disk_label),
+            escape_attribute(&system.uptime_label)
         ),
         NodeKind::News(news) => format!(
-            "title=\"{}\" font-size=\"{}\" max-items=\"{}\" columns=\"{}\"",
+            "title=\"{}\" font-size=\"{}\" max-items=\"{}\" columns=\"{}\" \
+             empty-text=\"{}\" stale-text=\"{}\"",
             escape_attribute(&news.title),
             format_percent(news.font_size),
             news.max_items,
-            news.columns
+            news.columns,
+            escape_attribute(&news.empty_text),
+            escape_attribute(&news.stale_text)
         ),
     };
     let separator = if attributes.is_empty() { "" } else { " " };
@@ -537,6 +638,197 @@ fn optional_color_attribute(
     }
 }
 
+/// A label or message: up to 40 printable characters, empty allowed (the
+/// text is then left out).
+fn text_attribute(element: &XmlElement, name: &str, default: &str) -> Result<String, String> {
+    let Some(attribute) = element.attributes.get(name) else {
+        return Ok(default.to_owned());
+    };
+    let value = &attribute.value;
+    if value.chars().count() > MAX_TEXT_CHARS || value.chars().any(char::is_control) {
+        return Err(at(
+            attribute.line,
+            attribute.column,
+            &format!("{name} must be up to {MAX_TEXT_CHARS} printable characters"),
+        ));
+    }
+    Ok(value.clone())
+}
+
+/// A text with `{name}` placeholders, checked against the names it may use.
+fn template_attribute(
+    element: &XmlElement,
+    name: &str,
+    default: &str,
+    sample: &[(&str, &str)],
+) -> Result<String, String> {
+    let value = text_attribute(element, name, default)?;
+    if let Err(message) = fill_template(&value, sample) {
+        let attribute = required(element, name)?;
+        return Err(at(
+            attribute.line,
+            attribute.column,
+            &format!("{name}: {message}"),
+        ));
+    }
+    Ok(value)
+}
+
+/// One of a fixed set of words, or `None` when the attribute is absent.
+fn choice_attribute<'a>(
+    element: &XmlElement,
+    name: &str,
+    choices: &[&'a str],
+) -> Result<Option<&'a str>, String> {
+    let Some(attribute) = element.attributes.get(name) else {
+        return Ok(None);
+    };
+    let value = attribute.value.trim();
+    choices
+        .iter()
+        .find(|choice| **choice == value)
+        .map(|choice| Some(*choice))
+        .ok_or_else(|| {
+            at(
+                attribute.line,
+                attribute.column,
+                &format!("{name} must be {}, not '{value}'", choices.join(" or ")),
+            )
+        })
+}
+
+/// `items="cpu memory disks uptime"`: what the PC panel shows, in order.
+fn system_items(element: &XmlElement) -> Result<Vec<SystemItem>, String> {
+    let Some(attribute) = element.attributes.get("items") else {
+        return Ok(SystemItem::ALL.to_vec());
+    };
+    let mut items = Vec::new();
+    for word in attribute.value.split_whitespace() {
+        let item = SystemItem::ALL
+            .into_iter()
+            .find(|item| item.key() == word)
+            .ok_or_else(|| {
+                at(
+                    attribute.line,
+                    attribute.column,
+                    &format!("items may list cpu, memory, disks and uptime, not '{word}'"),
+                )
+            })?;
+        if items.contains(&item) {
+            return Err(at(
+                attribute.line,
+                attribute.column,
+                &format!("items lists '{word}' twice"),
+            ));
+        }
+        items.push(item);
+    }
+    if items.is_empty() {
+        return Err(at(
+            attribute.line,
+            attribute.column,
+            "items must list at least one of cpu, memory, disks and uptime",
+        ));
+    }
+    Ok(items)
+}
+
+/// `drives="C D"`: drive letters to show; absent shows every fixed drive.
+fn drives_attribute(element: &XmlElement) -> Result<Option<Vec<char>>, String> {
+    let Some(attribute) = element.attributes.get("drives") else {
+        return Ok(None);
+    };
+    let mut drives = Vec::new();
+    for word in attribute.value.split_whitespace() {
+        let letter = word.trim_end_matches(':');
+        let mut characters = letter.chars();
+        match (characters.next(), characters.next()) {
+            (Some(letter), None) if letter.is_ascii_alphabetic() => {
+                let letter = letter.to_ascii_uppercase();
+                if !drives.contains(&letter) {
+                    drives.push(letter);
+                }
+            }
+            _ => {
+                return Err(at(
+                    attribute.line,
+                    attribute.column,
+                    &format!("drives must be drive letters such as \"C D\", not '{word}'"),
+                ))
+            }
+        }
+    }
+    Ok(Some(drives))
+}
+
+/// `moon-names`: nine names separated by commas, from the new moon on.
+fn moon_names_attribute(element: &XmlElement) -> Result<[String; MOON_PHASES], String> {
+    let Some(attribute) = element.attributes.get("moon-names") else {
+        return Ok(DEFAULT_MOON_NAMES.map(str::to_owned));
+    };
+    let names: Vec<String> = attribute
+        .value
+        .split(',')
+        .map(|name| name.trim().to_owned())
+        .collect();
+    let valid = names.len() == MOON_PHASES
+        && names.iter().all(|name| {
+            name.chars().count() <= MAX_TEXT_CHARS && !name.chars().any(char::is_control)
+        });
+    names.try_into().ok().filter(|_| valid).ok_or_else(|| {
+        at(
+            attribute.line,
+            attribute.column,
+            &format!(
+                "moon-names must be {MOON_PHASES} names separated by commas ({})",
+                DEFAULT_MOON_NAMES.join(",")
+            ),
+        )
+    })
+}
+
+/// A clock template, tried on a sample time. The pixel style draws only the
+/// characters it has dots for.
+fn clock_format_attribute(
+    element: &XmlElement,
+    name: &str,
+    default: &str,
+    style: ClockStyle,
+    format: fn(LocalDateTime, &str) -> Result<String, String>,
+) -> Result<String, String> {
+    let value = text_attribute(element, name, default)?;
+    let failure = |message: &str| match element.attributes.get(name) {
+        Some(attribute) => at(
+            attribute.line,
+            attribute.column,
+            &format!("{name}: {message}"),
+        ),
+        None => message.to_owned(),
+    };
+    for (hour, minute) in [(0, 5), (13, 59)] {
+        let sample = LocalDateTime {
+            year: 2026,
+            month: 12,
+            day: 21,
+            hour,
+            minute,
+        };
+        let text = format(sample, &value).map_err(|message| failure(&message))?;
+        if style == ClockStyle::Pixel {
+            if let Some(character) = text
+                .chars()
+                .find(|character| !crate::render::has_pixel_glyph(*character))
+            {
+                return Err(failure(&format!(
+                    "the pixel clock cannot draw '{character}'; use style=\"thin\" or only \
+                     digits and : / . - AMP"
+                )));
+            }
+        }
+    }
+    Ok(value)
+}
+
 /// A typeface name as Windows takes it: 1 to 31 printable characters.
 fn font_face_attribute(element: &XmlElement) -> Result<String, String> {
     let Some(attribute) = element.attributes.get("font") else {
@@ -570,6 +862,14 @@ pub(crate) fn allowed_attributes(element: &str) -> &'static [&'static str] {
             "critical",
             "font",
             "inner-padding",
+            "week-start",
+            "icon-sun",
+            "icon-cloud",
+            "icon-dark-cloud",
+            "icon-rain",
+            "icon-snow",
+            "icon-fog",
+            "icon-moon",
             "padding",
             "gap",
             "xmlns:xsi",
@@ -577,10 +877,37 @@ pub(crate) fn allowed_attributes(element: &str) -> &'static [&'static str] {
         ],
         "row" | "column" => &["weight", "gap", "padding"],
         "spacer" => &["weight"],
-        "system" => &["weight", "font-size", "warning-at", "critical-at"],
-        "sky" => &["weight", "title", "font-size", "rain-highlight-at"],
+        "system" => &[
+            "weight",
+            "font-size",
+            "warning-at",
+            "critical-at",
+            "items",
+            "drives",
+            "cpu-label",
+            "memory-label",
+            "disk-label",
+            "uptime-label",
+        ],
+        "sky" => &[
+            "weight",
+            "title",
+            "font-size",
+            "rain-highlight-at",
+            "rain-label",
+            "sunrise-label",
+            "sunset-label",
+            "moon-names",
+        ],
         "battery" => &["weight", "font-size", "warning-at", "critical-at"],
-        "clock" => &["weight", "style", "date-size", "time-size"],
+        "clock" => &[
+            "weight",
+            "style",
+            "date-size",
+            "time-size",
+            "date-format",
+            "time-format",
+        ],
         "week" => &[
             "weight",
             "offset",
@@ -589,8 +916,17 @@ pub(crate) fn allowed_attributes(element: &str) -> &'static [&'static str] {
             "max-events",
             "weather",
             "weather-size",
+            "more-text",
         ],
-        "news" => &["weight", "title", "font-size", "max-items", "columns"],
+        "news" => &[
+            "weight",
+            "title",
+            "font-size",
+            "max-items",
+            "columns",
+            "empty-text",
+            "stale-text",
+        ],
         _ => &[],
     }
 }
@@ -874,7 +1210,10 @@ impl XmlParser {
 #[cfg(test)]
 mod tests {
     use super::{parse_source, to_xml};
-    use crate::layout::{ClockStyle, NodeKind};
+    use crate::clock::LocalDateTime;
+    use crate::layout::{
+        ClockStyle, IconColors, NodeKind, SystemItem, WeekStart, DEFAULT_MOON_NAMES,
+    };
 
     const BUNDLED: &str = include_str!("../../layouts/calendar-dashboard.xml");
 
@@ -1119,5 +1458,156 @@ mod tests {
             let error = parse_source(&wrap(body)).expect_err(body);
             assert!(error.contains(expected), "{body}: {error}");
         }
+    }
+
+    #[test]
+    fn words_items_formats_and_colors_are_read_and_round_trip() {
+        let source = r##"<wallpaper version="2" background="#111111" panel="#222222"
+            accent="#333333" text="#444444" muted="#555555" week-start="monday"
+            icon-sun="#FF0000" icon-moon="#0000FF">
+          <row>
+            <system font-size="2%" items="uptime cpu disks" drives="c D:"
+                cpu-label="負荷" memory-label="" disk-label="{drive}ドライブ" uptime-label="稼働" />
+            <clock style="thin" date-size="2%" time-size="8%"
+                date-format="{yyyy}年{M}月{d}日({ddd})" time-format="{h}:{mm} {ampm}" />
+          </row>
+          <week offset="0" date-size="1.5%" detail-size="1%" more-text="+{n}" />
+          <row>
+            <news title="N" font-size="1.5%" max-items="3" empty-text="なし" stale-text="" />
+            <sky title="S" font-size="1.5%" rain-label="雨" sunrise-label="出" sunset-label="入"
+                moon-names="a,b,c,d,e,f,g,h,i" />
+          </row>
+        </wallpaper>"##;
+        let layout = parse_source(source).expect("valid layout");
+        assert_eq!(layout.week_start, WeekStart::Monday);
+        assert_eq!(layout.icons.sun, [255, 0, 0]);
+        assert_eq!(layout.icons.moon, [0, 0, 255]);
+        assert_eq!(layout.icons.cloud, IconColors::default().cloud);
+        let placed = layout.resolve(1_920, 1_080).unwrap();
+        let find = |name: &str| {
+            placed
+                .iter()
+                .find(|item| item.kind.element_name() == name)
+                .unwrap()
+                .kind
+                .clone()
+        };
+        let NodeKind::System(system) = find("system") else {
+            unreachable!()
+        };
+        assert_eq!(
+            system.items,
+            vec![SystemItem::Uptime, SystemItem::Cpu, SystemItem::Disks]
+        );
+        assert_eq!(system.drives, Some(vec!['C', 'D']));
+        assert_eq!(system.memory_label, "");
+        let NodeKind::Clock(clock) = find("clock") else {
+            unreachable!()
+        };
+        let evening = LocalDateTime {
+            year: 2026,
+            month: 12,
+            day: 21,
+            hour: 20,
+            minute: 5,
+        };
+        assert_eq!(
+            evening.format_date(&clock.date_format).unwrap(),
+            "2026年12月21日(月)"
+        );
+        assert_eq!(evening.format_time(&clock.time_format).unwrap(), "8:05 PM");
+        let NodeKind::Sky(sky) = find("sky") else {
+            unreachable!()
+        };
+        assert_eq!(sky.moon_names[8], "i");
+        assert_eq!(parse_source(&to_xml(&layout)).unwrap(), layout);
+    }
+
+    #[test]
+    fn todays_words_are_the_defaults() {
+        let layout = parse_source(BUNDLED).expect("bundled layout is valid");
+        assert_eq!(layout.week_start, WeekStart::Sunday);
+        assert_eq!(layout.icons, IconColors::default());
+        for item in layout.resolve(1_920, 1_080).unwrap() {
+            match item.kind {
+                NodeKind::System(system) => {
+                    assert_eq!(system.items, SystemItem::ALL.to_vec());
+                    assert_eq!(system.drives, None);
+                    assert_eq!(
+                        (system.cpu_label.as_str(), system.disk_label.as_str()),
+                        ("CPU", "{drive}: 空き")
+                    );
+                }
+                NodeKind::Clock(clock) => {
+                    assert_eq!(
+                        (clock.date_format.as_str(), clock.time_format.as_str()),
+                        ("{yyyy}/{MM}/{dd}", "{HH}:{mm}")
+                    );
+                }
+                NodeKind::Week(week) => assert_eq!(week.more_text, "ほか{n}件"),
+                NodeKind::News(news) => {
+                    assert_eq!(
+                        (news.empty_text.as_str(), news.stale_text.as_str()),
+                        ("ニュースなし", "データが古い")
+                    );
+                }
+                NodeKind::Sky(sky) => {
+                    assert_eq!(sky.rain_label, "降水確率");
+                    assert_eq!(sky.moon_names, DEFAULT_MOON_NAMES.map(str::to_owned));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn mistakes_in_words_items_and_formats_are_reported() {
+        let wrap = |body: &str| {
+            format!(
+                r##"<wallpaper version="2" background="#111111" panel="#222222" accent="#333333" text="#444444" muted="#555555">{body}</wallpaper>"##
+            )
+        };
+        for (body, expected) in [
+            (
+                r#"<clock date-size="2%" time-size="8%" date-format="{M}月" />"#,
+                "cannot draw '月'",
+            ),
+            (
+                r#"<clock date-size="2%" time-size="8%" time-format="{HH}:{mn}" />"#,
+                "uses {mn}",
+            ),
+            (
+                r#"<clock style="thin" date-size="2%" time-size="8%" date-format="{M" />"#,
+                "without '}'",
+            ),
+            (r#"<system font-size="2%" items="cpu gpu" />"#, "not 'gpu'"),
+            (r#"<system font-size="2%" items="cpu cpu" />"#, "twice"),
+            (r#"<system font-size="2%" items="" />"#, "at least one"),
+            (r#"<system font-size="2%" drives="C1" />"#, "not 'C1'"),
+            (
+                r#"<system font-size="2%" disk-label="{letter}" />"#,
+                "uses {letter}",
+            ),
+            (
+                r#"<week offset="0" date-size="1%" detail-size="1%" more-text="{count}" />"#,
+                "uses {count}",
+            ),
+            (
+                r#"<sky title="S" font-size="1%" moon-names="a,b" />"#,
+                "9 names",
+            ),
+            (
+                r#"<news title="N" font-size="1%" max-items="1" empty-text="0123456789012345678901234567890123456789X" />"#,
+                "up to 40",
+            ),
+        ] {
+            let error = parse_source(&wrap(body)).expect_err(body);
+            assert!(error.contains(expected), "{body}: {error}");
+        }
+        let error = parse_source(
+            &wrap(r#"<spacer />"#).replace("version=\"2\"", "version=\"2\" week-start=\"friday\""),
+        )
+        .expect_err("week-start");
+        assert!(error.contains("sunday or monday"), "{error}");
     }
 }

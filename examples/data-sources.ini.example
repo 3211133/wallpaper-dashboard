@@ -11,6 +11,11 @@ timezone=Asia/Tokyo
 # weather=off
 # news=off
 
+# Temperatures in celsius (the default) or fahrenheit.
+# temperature_unit=fahrenheit
+# Hours after a refresh from which the screen says the data is old (1-720).
+# stale_after_hours=36
+
 # News feeds (RSS 2.0), in order. Without any news_feed line the NHK feeds below
 # are used. Writing at least one replaces them all. The first feed is required:
 # if it cannot be read, the previous headlines stay. The others top up the

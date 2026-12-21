@@ -15,7 +15,7 @@ mod output;
 mod settings;
 mod weather;
 
-use crate::calendar::{current_three_weeks, CalendarDate};
+use crate::calendar::{data_window, CalendarDate};
 use crate::clock::{local_utc_offset_minutes, now_local, now_utc_timestamp};
 use crate::data::ical::{self, TimeContext};
 use crate::data::rss::parse_nhk_rss;
@@ -66,7 +66,11 @@ pub fn refresh(
         }
         Some(location) => {
             logger.debug("weather.fetch.started", "source=open-meteo")?;
-            match fetch_weather(&weather_url(location, &settings.timezone)) {
+            match fetch_weather(&weather_url(
+                location,
+                &settings.timezone,
+                settings.temperature_unit,
+            )) {
                 Ok((response, days)) => {
                     logger.debug("weather.fetch.completed", &format!("days={days}"))?;
                     Some(Ok(response))
@@ -130,6 +134,7 @@ pub fn refresh(
         output_path,
         today,
         &now_utc_timestamp(),
+        settings.stale_after_hours * 3_600,
     )?;
     // The file is written with what could be read; the run still fails so
     // the task history shows that something stayed old.
@@ -210,12 +215,13 @@ fn read_calendars(
                 .map_err(|error| format!("calendar {}: {error}", index + 1))?,
         );
     }
-    let window = current_three_weeks(today);
+    let window = data_window(today);
     let context = TimeContext {
         local_offset_minutes: local_utc_offset_minutes(),
         local_timezone: settings.timezone.clone(),
     };
-    let (events, report) = ical::events_by_day(&feeds, window[0], window[20], &context)?;
+    let (events, report) =
+        ical::events_by_day(&feeds, window[0], window[window.len() - 1], &context)?;
     logger.debug(
         "calendar.fetch.completed",
         &format!(

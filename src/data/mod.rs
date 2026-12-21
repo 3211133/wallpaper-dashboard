@@ -14,6 +14,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 type AppResult<T> = Result<T, Box<dyn Error>>;
 pub const MAX_DATA_BYTES: u64 = 1_048_576;
 pub const MAX_NEWS_ITEMS: usize = 20;
+/// Three weeks on screen whether they start on Sunday or Monday: up to 27
+/// days (see `calendar::data_window`).
+pub const MAX_DAYS: usize = 27;
 
 #[derive(Debug)]
 pub struct CalendarSnapshot {
@@ -170,8 +173,8 @@ fn read_calendar_data(
     };
 
     let raw_days = array(take(&mut root, "days")?, "days")?;
-    if raw_days.len() > 21 {
-        return Err("days may contain at most 21 entries".into());
+    if raw_days.len() > MAX_DAYS {
+        return Err(format!("days may contain at most {MAX_DAYS} entries").into());
     }
     let mut seen_dates = std::collections::HashSet::new();
     let mut days = Vec::with_capacity(raw_days.len());

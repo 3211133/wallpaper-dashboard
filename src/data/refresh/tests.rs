@@ -59,6 +59,7 @@ fn sky_fields_round_trip_through_the_generated_json() {
         &path,
         today,
         "2026-12-16T00:00:00Z",
+        129_600,
     )
     .unwrap();
     let data = parse_data(&fs::read_to_string(&path).unwrap()).unwrap();
@@ -156,6 +157,7 @@ fn a_read_calendar_replaces_the_events_on_screen() {
         &path,
         today,
         "2026-12-15T00:00:00Z",
+        129_600,
     )
     .unwrap();
     let calendar = parse_data(&fs::read_to_string(&path).unwrap()).unwrap();
@@ -196,6 +198,7 @@ fn merge_preserves_events_adds_attribution_and_leaves_out_forecast_gap() {
         &path,
         today,
         "2026-12-15T00:00:00Z",
+        129_600,
     )
     .unwrap();
     let output = fs::read_to_string(&path).unwrap();
@@ -249,7 +252,7 @@ fn headlines_start_with_top_stories_then_alternate_categories() {
 }
 
 #[test]
-fn past_days_keep_weather_and_the_third_week_has_none() {
+fn past_days_keep_weather_and_future_days_follow_the_new_forecast() {
     let path = temporary_path("window");
     let date = |month, day| CalendarDate {
         year: 2026,
@@ -277,6 +280,7 @@ fn past_days_keep_weather_and_the_third_week_has_none() {
         &path,
         date(12, 14),
         "2026-12-14T00:00:00Z",
+        129_600,
     )
     .unwrap();
     merge_and_write(
@@ -286,6 +290,7 @@ fn past_days_keep_weather_and_the_third_week_has_none() {
         &path,
         date(12, 16),
         "2026-12-16T00:00:00Z",
+        129_600,
     )
     .unwrap();
     let calendar = parse_data(&fs::read_to_string(&path).unwrap()).unwrap();
@@ -302,7 +307,7 @@ fn past_days_keep_weather_and_the_third_week_has_none() {
     assert_eq!(
         weather_on(date(12, 27)),
         None,
-        "third week shows no forecast"
+        "a later day the new forecast leaves out has none"
     );
     fs::remove_file(path).unwrap();
 }
@@ -323,6 +328,7 @@ fn failed_response_does_not_replace_existing_data() {
             day: 15,
         },
         "2026-12-15T00:00:00Z",
+        129_600,
     );
     assert!(result.is_err());
     assert_eq!(fs::read_to_string(&path).unwrap(), previous);
@@ -376,6 +382,7 @@ fn sources_turned_off_leave_nothing_and_failed_ones_keep_the_file() {
         &path,
         today,
         "2026-12-15T09:00:00Z",
+        129_600,
     )
     .unwrap();
     let kept = fs::read_to_string(&path).unwrap();
@@ -404,6 +411,7 @@ fn sources_turned_off_leave_nothing_and_failed_ones_keep_the_file() {
         &path,
         today,
         "2026-12-15T10:00:00Z",
+        129_600,
     )
     .unwrap();
     let calendar = parse_data(&fs::read_to_string(&path).unwrap()).unwrap();
@@ -413,4 +421,24 @@ fn sources_turned_off_leave_nothing_and_failed_ones_keep_the_file() {
     assert_eq!(calendar.weather_attribution, None);
     assert_eq!(calendar.generated_at, "2026-12-15T10:00:00Z");
     assert_eq!(event_count(&calendar), events_before);
+}
+
+#[test]
+fn temperature_unit_and_staleness_can_be_set() {
+    let base = "latitude=35\nlongitude=139\ntimezone=Asia/Tokyo\n";
+    let settings = parse_settings(base).unwrap();
+    assert_eq!(
+        (settings.temperature_unit, settings.stale_after_hours),
+        ("celsius", 36)
+    );
+    let settings = parse_settings(&format!(
+        "{base}temperature_unit=fahrenheit\nstale_after_hours=6\n"
+    ))
+    .unwrap();
+    assert_eq!(
+        (settings.temperature_unit, settings.stale_after_hours),
+        ("fahrenheit", 6)
+    );
+    assert!(parse_settings(&format!("{base}temperature_unit=kelvin\n")).is_err());
+    assert!(parse_settings(&format!("{base}stale_after_hours=0\n")).is_err());
 }

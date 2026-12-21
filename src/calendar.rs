@@ -138,11 +138,81 @@ impl CalendarDate {
     }
 }
 
-/// This week and the next two, each starting on Sunday.
-pub fn current_three_weeks(today: CalendarDate) -> [CalendarDate; 21] {
-    let days_since_sunday = (today.weekday_monday_zero() + 1) % 7;
-    let sunday = today.add_days(-(days_since_sunday as i32));
-    std::array::from_fn(|index| sunday.add_days(index as i32))
+/// The first day of each calendar week.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WeekStart {
+    Sunday,
+    Monday,
+}
+
+impl WeekStart {
+    pub fn key(self) -> &'static str {
+        match self {
+            WeekStart::Sunday => "sunday",
+            WeekStart::Monday => "monday",
+        }
+    }
+}
+
+/// This week and the next two, each starting on `start`.
+pub fn three_weeks(today: CalendarDate, start: WeekStart) -> [CalendarDate; 21] {
+    let first = week_start_of(today, start);
+    std::array::from_fn(|index| first.add_days(index as i32))
+}
+
+fn week_start_of(today: CalendarDate, start: WeekStart) -> CalendarDate {
+    let since_start = match start {
+        WeekStart::Monday => today.weekday_monday_zero(),
+        WeekStart::Sunday => (today.weekday_monday_zero() + 1) % 7,
+    };
+    today.add_days(-(since_start as i32))
+}
+
+/// Days the data file covers: the three weeks on screen whichever day the
+/// week starts on, so the layout can change it without a new refresh.
+/// 22 days, or 27 on a Sunday (a Monday-start week began six days ago).
+pub fn data_window(today: CalendarDate) -> Vec<CalendarDate> {
+    let sunday = week_start_of(today, WeekStart::Sunday);
+    let monday = week_start_of(today, WeekStart::Monday);
+    let (first, last) = if sunday <= monday {
+        (sunday, monday.add_days(20))
+    } else {
+        (monday, sunday.add_days(20))
+    };
+    let mut days = Vec::with_capacity(27);
+    let mut date = first;
+    while date <= last {
+        days.push(date);
+        date = date.add_days(1);
+    }
+    days
+}
+
+/// Which days count as holidays: Japan's national holidays (unless turned
+/// off) and days of one's own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Holidays {
+    pub national: bool,
+    pub own: Vec<(CalendarDate, String)>,
+}
+
+impl Default for Holidays {
+    fn default() -> Self {
+        Holidays {
+            national: true,
+            own: Vec::new(),
+        }
+    }
+}
+
+impl Holidays {
+    pub fn name(&self, date: CalendarDate) -> Option<&str> {
+        self.own
+            .iter()
+            .find(|(day, _)| *day == date)
+            .map(|(_, name)| name.as_str())
+            .or_else(|| self.national.then(|| date.holiday_name()).flatten())
+    }
 }
 
 /// Holidays fixed by law, before substitute and in-between days.
@@ -181,7 +251,41 @@ fn is_leap_year(year: u16) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{current_three_weeks, CalendarDate};
+    use super::{data_window, three_weeks, CalendarDate, Holidays, WeekStart};
+
+    fn current_three_weeks(today: CalendarDate) -> [CalendarDate; 21] {
+        three_weeks(today, WeekStart::Sunday)
+    }
+
+    #[test]
+    fn weeks_can_start_on_monday_and_the_data_covers_both() {
+        // 2026-12-20 is a Sunday.
+        let monday_weeks = three_weeks(date(2026, 12, 20), WeekStart::Monday);
+        assert_eq!(monday_weeks[0], date(2026, 12, 14));
+        assert_eq!(monday_weeks[20], date(2027, 1, 3));
+        let window = data_window(date(2026, 12, 20));
+        assert_eq!(window.len(), 27);
+        assert_eq!(window[0], date(2026, 12, 14));
+        assert_eq!(window[26], date(2027, 1, 9));
+        assert_eq!(window.len(), crate::data::MAX_DAYS);
+        // On a Wednesday the two starts are a day apart.
+        let window = data_window(date(2026, 12, 16));
+        assert_eq!(window[0], date(2026, 12, 13));
+        assert_eq!(window.len(), 22);
+    }
+
+    #[test]
+    fn own_holidays_come_first_and_national_ones_can_be_turned_off() {
+        let mut holidays = Holidays::default();
+        assert_eq!(holidays.name(date(2027, 1, 1)), Some("元日"));
+        holidays
+            .own
+            .push((date(2026, 12, 29), "年末休み".to_owned()));
+        assert_eq!(holidays.name(date(2026, 12, 29)), Some("年末休み"));
+        holidays.national = false;
+        assert_eq!(holidays.name(date(2027, 1, 1)), None);
+        assert_eq!(holidays.name(date(2026, 12, 29)), Some("年末休み"));
+    }
 
     fn date(year: u16, month: u8, day: u8) -> CalendarDate {
         CalendarDate { year, month, day }

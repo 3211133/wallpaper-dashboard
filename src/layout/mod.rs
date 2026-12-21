@@ -6,6 +6,8 @@
 pub mod compiled;
 pub mod source;
 
+pub use crate::calendar::WeekStart;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
     pub background: [u8; 3],
@@ -26,8 +28,38 @@ pub struct Layout {
     /// Space between a component's edge and its contents. `None` keeps the
     /// built-in 1% of the height, between 4 and 10 pixels.
     pub inner_padding: Option<u32>,
+    /// The first day of each calendar week.
+    pub week_start: WeekStart,
+    /// Colors of the weather icons and the moon.
+    pub icons: IconColors,
     /// The `<wallpaper>` element itself, always a column.
     pub root: Stack,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IconColors {
+    pub sun: [u8; 3],
+    pub cloud: [u8; 3],
+    /// The darker cloud behind rain, snow and thunder.
+    pub dark_cloud: [u8; 3],
+    pub rain: [u8; 3],
+    pub snow: [u8; 3],
+    pub fog: [u8; 3],
+    pub moon: [u8; 3],
+}
+
+impl Default for IconColors {
+    fn default() -> Self {
+        IconColors {
+            sun: [250, 196, 72],
+            cloud: [206, 216, 230],
+            dark_cloud: [150, 162, 180],
+            rain: [104, 168, 245],
+            snow: [240, 246, 255],
+            fog: [170, 182, 198],
+            moon: [242, 228, 178],
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,9 +101,30 @@ pub struct SkyLayout {
     pub font_size: u32,
     /// Rain chance (percent) from which it is shown in the Saturday blue.
     pub rain_highlight_at: u8,
+    pub rain_label: String,
+    pub sunrise_label: String,
+    pub sunset_label: String,
+    /// Names for the moon's age, from new moon round to the waning crescent.
+    pub moon_names: [String; MOON_PHASES],
 }
 
-/// This PC: CPU, memory, system drive and uptime.
+/// Moon ages (days) at which each of the names ends; the last runs to the
+/// next new moon.
+pub const MOON_PHASE_ENDS: [f64; MOON_PHASES - 1] = [1.5, 5.0, 9.0, 13.5, 16.0, 17.0, 20.5, 24.5];
+pub const MOON_PHASES: usize = 9;
+pub const DEFAULT_MOON_NAMES: [&str; MOON_PHASES] = [
+    "新月",
+    "三日月",
+    "上弦の月",
+    "十三夜",
+    "満月",
+    "十六夜",
+    "寝待月",
+    "下弦の月",
+    "有明月",
+];
+
+/// This PC: CPU, memory, drives and uptime.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SystemLayout {
     pub font_size: u32,
@@ -79,6 +132,41 @@ pub struct SystemLayout {
     pub warning_at: u8,
     /// Load (percent) from which a gauge turns to the critical color.
     pub critical_at: u8,
+    /// What is shown, in order.
+    pub items: Vec<SystemItem>,
+    /// Drive letters to show; `None` shows every fixed drive.
+    pub drives: Option<Vec<char>>,
+    pub cpu_label: String,
+    pub memory_label: String,
+    /// `{drive}` becomes the drive letter.
+    pub disk_label: String,
+    pub uptime_label: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SystemItem {
+    Cpu,
+    Memory,
+    Disks,
+    Uptime,
+}
+
+impl SystemItem {
+    pub const ALL: [SystemItem; 4] = [
+        SystemItem::Cpu,
+        SystemItem::Memory,
+        SystemItem::Disks,
+        SystemItem::Uptime,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            SystemItem::Cpu => "cpu",
+            SystemItem::Memory => "memory",
+            SystemItem::Disks => "disks",
+            SystemItem::Uptime => "uptime",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,6 +183,10 @@ pub struct ClockLayout {
     pub style: ClockStyle,
     pub date_size: u32,
     pub time_size: u32,
+    /// Template: {yyyy} {yy} {M} {MM} {d} {dd} {ddd} (weekday name).
+    pub date_format: String,
+    /// Template: {H} {HH} (24-hour), {h} {hh} (12-hour), {mm}, {ampm}.
+    pub time_format: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,6 +217,8 @@ pub struct WeekLayout {
     pub show_weather: bool,
     /// Text size the weather corner is scaled from.
     pub weather_size: u32,
+    /// Last line when not every event fits; `{n}` becomes the count left.
+    pub more_text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,6 +228,10 @@ pub struct NewsLayout {
     pub max_items: usize,
     /// Headlines fill columns top to bottom, then left to right.
     pub columns: u8,
+    /// Shown when there are no headlines.
+    pub empty_text: String,
+    /// Added to the title when the data is old.
+    pub stale_text: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -265,6 +363,40 @@ impl NodeKind {
     }
 }
 
+/// Fills `{name}` placeholders in a text from the layout. A name not in
+/// `values` is an error, so a typo is caught when the layout is read.
+pub fn fill_template(template: &str, values: &[(&str, &str)]) -> Result<String, String> {
+    let mut output = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(start) = rest.find('{') {
+        output.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        let end = after
+            .find('}')
+            .ok_or_else(|| format!("'{template}' has a '{{' without '}}'"))?;
+        let name = &after[..end];
+        let value = values
+            .iter()
+            .find(|(key, _)| *key == name)
+            .map(|(_, value)| *value)
+            .ok_or_else(|| {
+                let known = values
+                    .iter()
+                    .map(|(key, _)| format!("{{{key}}}"))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                format!("'{template}' uses {{{name}}}; it may use {known}")
+            })?;
+        output.push_str(value);
+        rest = &after[end + 1..];
+    }
+    if rest.contains('}') {
+        return Err(format!("'{template}' has a '}}' without '{{'"));
+    }
+    output.push_str(rest);
+    Ok(output)
+}
+
 /// Converts a length in basis points of the canvas height to pixels.
 pub fn length_pixels(value: u32, canvas_height: u32) -> i32 {
     ((u64::from(value) * u64::from(canvas_height) + 5_000) / 10_000) as i32
@@ -354,6 +486,7 @@ mod tests {
                 max_events: 1,
                 show_weather: offset < 2,
                 weather_size: 100,
+                more_text: "ほか{n}件".to_owned(),
             }),
         }
     }
@@ -371,6 +504,8 @@ mod tests {
             critical: [0; 3],
             font: "DotGothic16".to_owned(),
             inner_padding: None,
+            week_start: WeekStart::Sunday,
+            icons: IconColors::default(),
             root,
         }
     }

@@ -31,6 +31,16 @@ pub(super) fn update_fingerprint(inputs: &RenderInputs, monitor: Option<&str>) -
     );
     hash_field(&mut hash, b"width", &inputs.config.width.to_le_bytes());
     hash_field(&mut hash, b"height", &inputs.config.height.to_le_bytes());
+    // Holidays come from dashboard.ini, not the layout.
+    hash_field(
+        &mut hash,
+        b"national-holidays",
+        &[u8::from(inputs.config.holidays.national)],
+    );
+    for (date, name) in &inputs.config.holidays.own {
+        hash_field(&mut hash, b"own-holiday", date.iso_label().as_bytes());
+        hash_field(&mut hash, b"own-holiday-name", name.as_bytes());
+    }
     hash_field(&mut hash, b"clock-year", &inputs.clock.year.to_le_bytes());
     hash_field(&mut hash, b"clock-month", &inputs.clock.month.to_le_bytes());
     hash_field(&mut hash, b"clock-day", &inputs.clock.day.to_le_bytes());

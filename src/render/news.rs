@@ -37,8 +37,8 @@ pub(super) fn draw_news(
     let mut news_text_y = news_region.y + padding;
     // The data file is past its refresh window: say so next to the heading.
     let stale = calendar.is_some_and(|snapshot| snapshot.stale);
-    let heading = if stale {
-        format!("{}　・データが古い", news.title)
+    let heading = if stale && !news.stale_text.is_empty() {
+        format!("{}　・{}", news.title, news.stale_text)
     } else {
         news.title.clone()
     };
@@ -62,7 +62,7 @@ pub(super) fn draw_news(
                 news_width,
                 news_font,
                 layout.muted,
-                "ニュースなし",
+                &news.empty_text,
             )?;
         }
     } else {
