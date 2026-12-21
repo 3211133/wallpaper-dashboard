@@ -29,13 +29,39 @@ foreach ($exe in 'wallpaper-dashboard.exe', 'hidden-launcher.exe') {
   Copy-Item $built $stage
 }
 
-# What the program reads relative to its working folder, plus the setup
-# templates and documentation. Personal settings (data-sources.ini with the
+# Only what someone using the release needs, listed one by one: a folder
+# copied whole would also carry whatever is added to it later, such as the
+# development notes in docs\. Personal settings (data-sources.ini with the
 # secret calendar address, dashboard.ini, bluetooth-devices.ini), data\ and
 # logs\ are never included.
-Copy-Item -Recurse fonts, layouts, examples, docs, tools $stage
-Copy-Item README.md, LICENSE $stage
-Remove-Item (Join-Path $stage 'tools\package-release.ps1')
+$files = [ordered]@{
+  'fonts\DotGothic16-Regular.ttf'          = 'fonts\DotGothic16-Regular.ttf'
+  'fonts\OFL.txt'                          = 'fonts\OFL.txt'
+  'layouts\calendar-dashboard.xml'         = 'layouts\calendar-dashboard.xml'
+  'layouts\calendar-dashboard.compiled.xml' = 'layouts\calendar-dashboard.compiled.xml'
+  'layouts\layout-v2.xsd'                  = 'layouts\layout-v2.xsd'
+  'examples\data-sources.ini.example'      = 'examples\data-sources.ini.example'
+  'examples\bluetooth-devices.ini.example' = 'examples\bluetooth-devices.ini.example'
+  'docs\user-guide.md'                     = 'README.md'
+  'LICENSE'                                = 'LICENSE'
+}
+foreach ($source in $files.Keys) {
+  $target = Join-Path $stage $files[$source]
+  New-Item -ItemType Directory -Force (Split-Path -Parent $target) | Out-Null
+  Copy-Item (Join-Path $root $source) $target
+}
+
+# A path under a user's profile in any packed file, the executables
+# included, is a leak of that user's name: refuse to pack it. A build by hand
+# needs the same RUSTFLAGS as release.yml to pass.
+$leaks = Get-ChildItem -Recurse -File $stage |
+  Where-Object { $_.Extension -ne '.ttf' } |
+  Select-String -Pattern '[A-Za-z]:[\\/]+Users[\\/]+[^\\/\s]+' |
+  Where-Object { $_.Matches[0].Value -notmatch '[\\/](Public|Default|<[^>]*>)$' }
+if ($leaks) {
+  $leaks | ForEach-Object { Write-Output "$($_.Path):$($_.LineNumber): $($_.Line.Trim())" }
+  throw 'a packed file names a user profile path; remove it before releasing'
+}
 
 $zip = Join-Path $dist "$name.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
