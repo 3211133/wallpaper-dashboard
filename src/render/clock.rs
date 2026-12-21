@@ -36,8 +36,8 @@ pub(super) fn draw_clock(
     let clock_y = region.y + padding;
     let clock_left = region.x + padding;
     let clock_right = region.x + region.width - padding;
-    let date = clock.date_label();
-    let time = clock.time_label();
+    let date = clock.format_date(&clock_layout.date_format)?;
+    let time = clock.format_time(&clock_layout.time_format)?;
     let date_x = (clock_right - date.chars().count() as i32 * 6 * date_scale).max(clock_left);
     let time_x = (clock_right - time.chars().count() as i32 * 6 * clock_scale).max(clock_left);
     canvas.text(date_x, clock_y, &date, date_scale, layout.muted);
@@ -66,7 +66,7 @@ fn draw_thin_clock(
     let time_font = percentage_pixels(clock_layout.time_size, canvas_height) * 7 / 5;
     let x = region.x + padding;
     let width = (region.width - padding * 2).max(1);
-    let date = format!("{}月{}日", clock.month, clock.day);
+    let date = clock.format_date(&clock_layout.date_format)?;
     canvas.styled_text(
         x,
         region.y + padding,
@@ -86,7 +86,7 @@ fn draw_thin_clock(
         width,
         time_font,
         layout.text,
-        &clock.time_label(),
+        &clock.format_time(&clock_layout.time_format)?,
         THIN,
     )
 }

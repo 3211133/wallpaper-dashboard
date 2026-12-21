@@ -30,6 +30,10 @@ pub struct DataSourceSettings {
     /// Secret iCal addresses (e.g. Google Calendar). Empty: events are kept
     /// as they are in the output file.
     pub calendar_urls: Vec<String>,
+    /// `fahrenheit` or `celsius` (the default).
+    pub temperature_unit: &'static str,
+    /// Hours after a refresh from which the screen calls the data old.
+    pub stale_after_hours: u32,
     /// RSS 2.0 feeds, in order; empty when `news=off`. The first is
     /// required (without it the previous headlines stay); the rest top up
     /// the list and are skipped on failure.
@@ -80,7 +84,13 @@ pub fn parse_settings(input: &str) -> AppResult<DataSourceSettings> {
         }
         if !matches!(
             key,
-            "latitude" | "longitude" | "timezone" | "weather" | "news"
+            "latitude"
+                | "longitude"
+                | "timezone"
+                | "weather"
+                | "news"
+                | "temperature_unit"
+                | "stale_after_hours"
         ) {
             return Err(format!("unknown data source setting '{key}'").into());
         }
@@ -124,6 +134,18 @@ pub fn parse_settings(input: &str) -> AppResult<DataSourceSettings> {
     {
         return Err("timezone must be an IANA timezone such as Asia/Tokyo".into());
     }
+    let temperature_unit = match values.remove("temperature_unit").as_deref() {
+        None | Some("celsius") => "celsius",
+        Some("fahrenheit") => "fahrenheit",
+        Some(_) => return Err("temperature_unit must be celsius or fahrenheit".into()),
+    };
+    let stale_after_hours = match values.remove("stale_after_hours") {
+        None => 36,
+        Some(value) => match value.parse::<u32>() {
+            Ok(hours) if (1..=720).contains(&hours) => hours,
+            _ => return Err("stale_after_hours must be a whole number from 1 to 720".into()),
+        },
+    };
     let news_feeds = if !news_on {
         Vec::new()
     } else if news_feeds.is_empty() {
@@ -138,6 +160,8 @@ pub fn parse_settings(input: &str) -> AppResult<DataSourceSettings> {
         weather,
         timezone,
         calendar_urls,
+        temperature_unit,
+        stale_after_hours,
         news_feeds,
     })
 }

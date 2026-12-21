@@ -4,13 +4,12 @@ use super::canvas::{frame_width, mix, percentage_pixels, Canvas};
 use crate::calendar::CalendarDate;
 use crate::clock::LocalDateTime;
 use crate::data::{CalendarSnapshot, DaySky};
-use crate::layout::{Layout, PixelRegion, SkyLayout};
+use crate::layout::{Layout, PixelRegion, SkyLayout, MOON_PHASES, MOON_PHASE_ENDS};
 use std::error::Error;
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
 
 const SYNODIC_MONTH_DAYS: f64 = 29.530_588_861;
-const MOON_LIGHT: [u8; 3] = [242, 228, 178];
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_sky(
@@ -71,7 +70,7 @@ pub(super) fn draw_sky(
     let rain = sky.and_then(|sky| sky.rain);
     let entries: [(&str, String, [u8; 3]); 4] = [
         (
-            "降水確率",
+            &sky_layout.rain_label,
             rain.map(|rain| format!("{rain}%"))
                 .unwrap_or_else(|| "--%".to_owned()),
             if rain.is_some_and(|rain| rain >= sky_layout.rain_highlight_at) {
@@ -80,9 +79,21 @@ pub(super) fn draw_sky(
                 layout.text
             },
         ),
-        ("日の出", time(sky.map(|sky| sky.sunrise)), layout.text),
-        ("日の入り", time(sky.map(|sky| sky.sunset)), layout.text),
-        (moon_phase_name(age), format!("{age:.1}"), layout.text),
+        (
+            &sky_layout.sunrise_label,
+            time(sky.map(|sky| sky.sunrise)),
+            layout.text,
+        ),
+        (
+            &sky_layout.sunset_label,
+            time(sky.map(|sky| sky.sunset)),
+            layout.text,
+        ),
+        (
+            moon_phase_name(age, &sky_layout.moon_names),
+            format!("{age:.1}"),
+            layout.text,
+        ),
     ];
     for (index, (label, value, color)) in entries.iter().enumerate() {
         let row_top = top + index as i32 * row_height;
@@ -110,6 +121,7 @@ pub(super) fn draw_sky(
                 radius as f32,
                 age,
                 mix(layout.background, layout.muted, 1, 3),
+                layout.icons.moon,
             );
         }
     }
@@ -149,23 +161,29 @@ fn moon_age(unix_seconds: f64) -> f64 {
     julian_day - last
 }
 
-fn moon_phase_name(age: f64) -> &'static str {
-    match age {
-        age if age < 1.5 => "新月",
-        age if age < 5.0 => "三日月",
-        age if age < 9.0 => "上弦の月",
-        age if age < 13.5 => "十三夜",
-        age if age < 16.0 => "満月",
-        age if age < 17.0 => "十六夜",
-        age if age < 20.5 => "寝待月",
-        age if age < 24.5 => "下弦の月",
-        age if age < 28.0 => "有明月",
-        _ => "新月",
+/// The layout's name for the moon's age; past the last waning crescent it
+/// is new again.
+fn moon_phase_name(age: f64, names: &[String; MOON_PHASES]) -> &str {
+    if age >= 28.0 {
+        return &names[0];
     }
+    let index = MOON_PHASE_ENDS
+        .iter()
+        .position(|end| age < *end)
+        .unwrap_or(MOON_PHASES - 1);
+    &names[index]
 }
 
 /// Moon disc lit as seen from the northern hemisphere: waxing from the right.
-fn draw_moon(canvas: &mut Canvas, cx: f32, cy: f32, radius: f32, age: f64, dark: [u8; 3]) {
+fn draw_moon(
+    canvas: &mut Canvas,
+    cx: f32,
+    cy: f32,
+    radius: f32,
+    age: f64,
+    dark: [u8; 3],
+    light: [u8; 3],
+) {
     const SAMPLES: i32 = 4;
     let phase = (age / SYNODIC_MONTH_DAYS) as f32;
     let terminator = (phase * std::f32::consts::TAU).cos();
@@ -202,7 +220,7 @@ fn draw_moon(canvas: &mut Canvas, cx: f32, cy: f32, radius: f32, age: f64, dark:
             let offset = (row as usize * canvas.width as usize + column as usize) * 3;
             for channel in 0..3 {
                 let target = u32::from(canvas.pixels[offset + channel]);
-                canvas.pixels[offset + channel] = ((u32::from(MOON_LIGHT[channel]) * lit
+                canvas.pixels[offset + channel] = ((u32::from(light[channel]) * lit
                     + u32::from(dark[channel]) * (disc - lit)
                     + target * (total - disc))
                     / total) as u8;
@@ -214,13 +232,18 @@ fn draw_moon(canvas: &mut Canvas, cx: f32, cy: f32, radius: f32, age: f64, dark:
 #[cfg(test)]
 mod tests {
     use super::{moon_age, moon_phase_name};
+    use crate::layout::DEFAULT_MOON_NAMES;
 
     #[test]
     fn moon_age_follows_known_phases() {
         // Full moon 2026-12-24 01:28 UTC; new moon 2026-12-09 00:52 UTC.
         let full = moon_age(1_798_075_680.0);
         assert!((14.2..15.6).contains(&full), "{full}");
-        assert_eq!(moon_phase_name(full), "満月");
+        let names = DEFAULT_MOON_NAMES.map(str::to_owned);
+        assert_eq!(moon_phase_name(full, &names), "満月");
+        assert_eq!(moon_phase_name(0.5, &names), "新月");
+        assert_eq!(moon_phase_name(27.0, &names), "有明月");
+        assert_eq!(moon_phase_name(29.0, &names), "新月");
         // An hour after that new moon, and noon JST a week later.
         let after_new = moon_age(1_796_777_520.0 + 3_600.0);
         assert!((0.0..0.15).contains(&after_new), "{after_new}");

@@ -1,9 +1,10 @@
-//! This PC at a glance: CPU, memory, each fixed drive and uptime, packed against
+//! This PC at a glance: CPU, memory, fixed drives and uptime (as the layout
+//! picks them), packed against
 //! the left edge of the region. Each item is a big bitmap-digit value, a thin
 //! gauge and a small label, like the device batteries next to it.
 
 use super::canvas::{Canvas, TextAlign};
-use crate::layout::{Layout, PixelRegion, SystemLayout};
+use crate::layout::{fill_template, Layout, PixelRegion, SystemItem, SystemLayout};
 use crate::platform::system_stats::SystemStats;
 use std::error::Error;
 
@@ -27,30 +28,44 @@ pub(super) fn draw_system(
     let stack_height = value_height + padding / 2 + gauge_height + padding / 2 + font_size;
     let top = region.y + (region.height - stack_height).max(0) / 2;
 
-    let mut items: Vec<(String, Option<u8>, String)> = vec![
-        (
-            format!("{}%", stats.cpu_percent),
-            Some(stats.cpu_percent),
-            "CPU".to_owned(),
-        ),
-        (
-            format!("{}%", stats.memory_percent),
-            Some(stats.memory_percent),
-            "メモリ".to_owned(),
-        ),
-    ];
-    for disk in &stats.disks {
-        items.push((
-            format_bytes(disk.free_bytes),
-            Some(disk.used_percent()),
-            format!("{}: 空き", disk.letter),
-        ));
+    let mut items: Vec<(String, Option<u8>, String)> = Vec::new();
+    for item in &system_layout.items {
+        match item {
+            SystemItem::Cpu => items.push((
+                format!("{}%", stats.cpu_percent),
+                Some(stats.cpu_percent),
+                system_layout.cpu_label.clone(),
+            )),
+            SystemItem::Memory => items.push((
+                format!("{}%", stats.memory_percent),
+                Some(stats.memory_percent),
+                system_layout.memory_label.clone(),
+            )),
+            SystemItem::Disks => {
+                let shown = |letter: char| {
+                    system_layout
+                        .drives
+                        .as_ref()
+                        .is_none_or(|drives| drives.contains(&letter))
+                };
+                for disk in stats.disks.iter().filter(|disk| shown(disk.letter)) {
+                    items.push((
+                        format_bytes(disk.free_bytes),
+                        Some(disk.used_percent()),
+                        fill_template(
+                            &system_layout.disk_label,
+                            &[("drive", &disk.letter.to_string())],
+                        )?,
+                    ));
+                }
+            }
+            SystemItem::Uptime => items.push((
+                format_uptime(stats.uptime_seconds),
+                None,
+                system_layout.uptime_label.clone(),
+            )),
+        }
     }
-    items.push((
-        format_uptime(stats.uptime_seconds),
-        None,
-        "起動から".to_owned(),
-    ));
     for (index, (value, load, label)) in items.iter().enumerate() {
         let slot_x = region.x + index as i32 * (slot_width + gap);
         if slot_x + slot_width > region.x + region.width {
@@ -127,7 +142,19 @@ fn format_uptime(seconds: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::{format_bytes, format_uptime, load_color};
-    use crate::layout::{compiled, SystemLayout};
+    use crate::layout::{compiled, Layout, NodeKind, SystemLayout};
+
+    fn system_layout(layout: &Layout) -> SystemLayout {
+        layout
+            .resolve(1_920, 1_080)
+            .unwrap()
+            .iter()
+            .find_map(|item| match item.kind {
+                NodeKind::System(system) => Some(system.clone()),
+                _ => None,
+            })
+            .expect("the bundled layout has a <system>")
+    }
     use std::path::Path;
 
     #[test]
@@ -145,9 +172,9 @@ mod tests {
         let (layout, _) =
             compiled::read_file(Path::new("layouts/calendar-dashboard.compiled.xml")).unwrap();
         let system = SystemLayout {
-            font_size: 200,
             warning_at: 75,
             critical_at: 90,
+            ..system_layout(&layout)
         };
         assert_eq!(load_color(95, &layout, &system), layout.critical);
         assert_eq!(load_color(90, &layout, &system), layout.critical);

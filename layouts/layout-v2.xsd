@@ -49,6 +49,13 @@
     </xs:restriction>
   </xs:simpleType>
 
+  <xs:simpleType name="label">
+    <xs:annotation><xs:documentation>画面に出す文字。0〜40文字（空なら出さない）。</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:maxLength value="40"/>
+    </xs:restriction>
+  </xs:simpleType>
+
   <xs:simpleType name="percent">
     <xs:restriction base="xs:nonNegativeInteger">
       <xs:maxInclusive value="100"/>
@@ -90,6 +97,36 @@
     </xs:attribute>
     <xs:attribute name="critical" type="color">
       <xs:annotation><xs:documentation>警告の色（負荷の非常に高いPC、ほぼ空の電池）。既定 #E85B5B。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="week-start">
+      <xs:annotation><xs:documentation>週の始まり。sunday（既定）か monday。</xs:documentation></xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="sunday"/>
+          <xs:enumeration value="monday"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="icon-sun" type="color">
+      <xs:annotation><xs:documentation>天気アイコンの太陽と雷の色。既定 #FAC448。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="icon-cloud" type="color">
+      <xs:annotation><xs:documentation>天気アイコンの雲の色。既定 #CED8E6。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="icon-dark-cloud" type="color">
+      <xs:annotation><xs:documentation>雷雨の暗い雲の色。既定 #96A2B4。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="icon-rain" type="color">
+      <xs:annotation><xs:documentation>雨粒の色。既定 #68A8F5。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="icon-snow" type="color">
+      <xs:annotation><xs:documentation>雪の色。既定 #F0F6FF。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="icon-fog" type="color">
+      <xs:annotation><xs:documentation>霧の線の色。既定 #AAB6C6。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="icon-moon" type="color">
+      <xs:annotation><xs:documentation>月の明るい部分の色。既定 #F2E4B2。</xs:documentation></xs:annotation>
     </xs:attribute>
     <xs:attribute name="font">
       <xs:annotation><xs:documentation>文字の書体。既定 DotGothic16（同梱）。インストール済みの書体名も書ける。1〜31文字。</xs:documentation></xs:annotation>
@@ -166,6 +203,24 @@
         <xs:restriction base="percent"><xs:minInclusive value="1"/></xs:restriction>
       </xs:simpleType>
     </xs:attribute>
+    <xs:attribute name="items" type="xs:string">
+      <xs:annotation><xs:documentation>出す項目と順番。cpu memory disks uptime から空白区切りで。既定はこの4つ全部。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="drives" type="xs:string">
+      <xs:annotation><xs:documentation>出すドライブ文字（例 "C D"）。既定は固定ドライブ全部。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="cpu-label" type="label">
+      <xs:annotation><xs:documentation>CPUの下の文字。既定「CPU」。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="memory-label" type="label">
+      <xs:annotation><xs:documentation>メモリの下の文字。既定「メモリ」。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="disk-label" type="label">
+      <xs:annotation><xs:documentation>ドライブの下の文字。{drive} がドライブ文字になる。既定「{drive}: 空き」。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="uptime-label" type="label">
+      <xs:annotation><xs:documentation>起動からの時間の下の文字。既定「起動から」。</xs:documentation></xs:annotation>
+    </xs:attribute>
   </xs:complexType>
 
   <xs:complexType name="battery">
@@ -194,10 +249,16 @@
     </xs:attribute>
     <xs:attribute name="date-size" type="fontSize" use="required"/>
     <xs:attribute name="time-size" type="fontSize" use="required"/>
+    <xs:attribute name="date-format" type="label">
+      <xs:annotation><xs:documentation>日付の書式。{yyyy} {yy} {M} {MM} {d} {dd} {ddd}（曜日）。既定 pixel は {yyyy}/{MM}/{dd}、thin は {M}月{d}日。pixel で描けるのは数字と : / . - A P M だけ。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="time-format" type="label">
+      <xs:annotation><xs:documentation>時刻の書式。{H} {HH}（24時間）、{h} {hh}（12時間）、{mm}、{ampm}（AM/PM）。既定 {HH}:{mm}。</xs:documentation></xs:annotation>
+    </xs:attribute>
   </xs:complexType>
 
   <xs:complexType name="week">
-    <xs:annotation><xs:documentation>日曜始まりの1週間7日分。日付、祝日名、予定、天気。</xs:documentation></xs:annotation>
+    <xs:annotation><xs:documentation>1週間7日分（始まりは week-start）。日付、祝日名、予定、天気。</xs:documentation></xs:annotation>
     <xs:attribute name="weight" type="weight"/>
     <xs:attribute name="offset" use="required">
       <xs:annotation><xs:documentation>0＝今週、1＝来週、2＝再来週。</xs:documentation></xs:annotation>
@@ -227,6 +288,9 @@
     <xs:attribute name="weather-size" type="fontSize">
       <xs:annotation><xs:documentation>天気の大きさの元になる文字サイズ。既定は detail-size と同じ。</xs:documentation></xs:annotation>
     </xs:attribute>
+    <xs:attribute name="more-text" type="label">
+      <xs:annotation><xs:documentation>入りきらない予定の数の行。{n} が件数になる。既定「ほか{n}件」。</xs:documentation></xs:annotation>
+    </xs:attribute>
   </xs:complexType>
 
   <xs:complexType name="news">
@@ -246,6 +310,12 @@
         <xs:restriction base="xs:positiveInteger"><xs:maxInclusive value="4"/></xs:restriction>
       </xs:simpleType>
     </xs:attribute>
+    <xs:attribute name="empty-text" type="label">
+      <xs:annotation><xs:documentation>見出しが無いときの文字。既定「ニュースなし」。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="stale-text" type="label">
+      <xs:annotation><xs:documentation>データが古いとき見出しの横に足す文字。既定「データが古い」。空なら足さない。</xs:documentation></xs:annotation>
+    </xs:attribute>
   </xs:complexType>
 
   <xs:complexType name="sky">
@@ -258,6 +328,18 @@
       <xs:simpleType>
         <xs:restriction base="xs:nonNegativeInteger"><xs:maxInclusive value="101"/></xs:restriction>
       </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="rain-label" type="label">
+      <xs:annotation><xs:documentation>既定「降水確率」。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="sunrise-label" type="label">
+      <xs:annotation><xs:documentation>既定「日の出」。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="sunset-label" type="label">
+      <xs:annotation><xs:documentation>既定「日の入り」。</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="moon-names" type="xs:string">
+      <xs:annotation><xs:documentation>月齢の呼び名9つをカンマ区切りで、新月から順に。既定「新月,三日月,上弦の月,十三夜,満月,十六夜,寝待月,下弦の月,有明月」。</xs:documentation></xs:annotation>
     </xs:attribute>
   </xs:complexType>
 

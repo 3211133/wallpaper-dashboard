@@ -9,9 +9,9 @@ type AppResult<T> = Result<T, Box<dyn Error>>;
 
 const FORECAST_DAYS: usize = 16;
 
-pub(super) fn weather_url(location: Location, timezone: &str) -> String {
+pub(super) fn weather_url(location: Location, timezone: &str, unit: &str) -> String {
     format!(
-        "https://api.open-meteo.com/v1/forecast?latitude={:.5}&longitude={:.5}&daily={}&forecast_days={FORECAST_DAYS}&timezone={}&temperature_unit=celsius",
+        "https://api.open-meteo.com/v1/forecast?latitude={:.5}&longitude={:.5}&daily={}&forecast_days={FORECAST_DAYS}&timezone={}&temperature_unit={unit}",
         location.latitude,
         location.longitude,
         super::fetch::url_encode(
