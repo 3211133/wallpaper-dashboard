@@ -40,6 +40,50 @@ Copy-Item examples\data-sources.ini.example data-sources.ini
 
 これで壁紙は毎分、天気・ニュース・予定は毎時更新されます。スリープ中に逃した分は復帰後に補います。
 
+## 既存環境を新版へ更新する
+
+設定やレイアウトを残したまま、現在のフォルダーで実行ファイルを更新します。新しいZIPを別の場所に展開するだけでは、登録済みのタスクが旧版を実行し続けます。
+
+1. 旧版の実行フォルダーで次を実行し、バージョン、データフォルダー、定期タスクの設定（周期、引数、作業フォルダー）を控えます。独自の設定をしている場合は、再登録時にも同じ値を使います。
+
+   ~~~powershell
+   .\wallpaper-dashboard.exe --version
+   .\wallpaper-dashboard.exe show-paths
+   .\wallpaper-dashboard.exe schedule-status
+   .\wallpaper-dashboard.exe data-schedule-status
+   ~~~
+
+2. 次の2つで定期実行を解除します。実行中のタスクが終了したことを確認してから、実行フォルダーとデータフォルダーを別の安全な場所へバックアップします。非公開カレンダーURLも含まれるため、バックアップを共有しないでください。
+
+   ~~~powershell
+   .\wallpaper-dashboard.exe remove-schedule
+   .\wallpaper-dashboard.exe remove-data-schedule
+   ~~~
+
+3. Releasesから新版のZIPを取得し、別の一時フォルダーに展開します。必要に応じて後述の方法でチェックサムを確認してください。現在の実行フォルダーへ2つのexe、同梱フォント、examples、README、LICENSE、対応するXSDをコピーします。ZIP全体を無条件に上書きしないでください。ini、data、logs、編集済みのXML、確定版XMLは保持します。データフォルダーに同梱リソースのコピーがある場合はそちらが優先されるので、必要なリソースの更新先も確認します。
+
+4. 新版のリリースノートにレイアウト移行の指示があれば従います。既定レイアウトに戻したい場合のみ、新版の同梱XMLを採用します。ユーザーのXMLを保持した場合は新版でプレビューし、問題がなければ再コンパイルします。以下は既定のパスを使う場合の例です。データフォルダーが別の場合は、実際のXMLパスを指定してプレビューしてください。
+
+   ~~~powershell
+   .\wallpaper-dashboard.exe --version
+   .\wallpaper-dashboard.exe render --layout layouts/calendar-dashboard.xml --output preview.png
+   .\wallpaper-dashboard.exe compile-layout
+   ~~~
+
+5. 以前有効だったタスクを、控えた設定で再登録します。下記は初期設定と同じ場合の例です。
+
+   ~~~powershell
+   .\wallpaper-dashboard.exe refresh-data
+   .\wallpaper-dashboard.exe install-data-schedule --at 02:00 --interval-hours 1
+   .\wallpaper-dashboard.exe install-schedule --data data/calendar-dashboard-data-v2.json --interval-minutes 1
+   .\wallpaper-dashboard.exe schedule-status
+   .\wallpaper-dashboard.exe data-schedule-status
+   ~~~
+
+6. 自然周期で壁紙が更新されることと、ログに失敗がないことを確認します。
+
+失敗した場合は新版のタスクを解除し、バックアップした旧版の実行ファイル・リソース・設定・データを元の場所へ戻して、旧版のタスクを控えた設定で再登録してください。正常動作を確認するまでバックアップを残してください。
+
 ## 天気やニュースが要らないとき
 
 `data-sources.ini` に書くと、そこには接続しません。
