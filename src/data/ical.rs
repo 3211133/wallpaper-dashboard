@@ -14,8 +14,8 @@ use std::error::Error;
 type AppResult<T> = Result<T, Box<dyn Error>>;
 
 const MINUTES_PER_DAY: i64 = 1440;
-/// Same limits as JSON v2: five events a day, 180 characters each.
-pub const MAX_EVENTS_PER_DAY: usize = 5;
+// Same event count limit as JSON v2.
+use crate::data::MAX_EVENTS_PER_DAY;
 const MAX_EVENT_CHARS: usize = 180;
 /// Stops a rule that never reaches the window (or never ends) from looping on.
 const MAX_RECURRENCE_PERIODS: usize = 200_000;
@@ -1245,11 +1245,11 @@ BEGIN:VEVENT\r\nUID:s\r\nDTSTART;TZID=America/New_York:20260715T190000\r\nSUMMAR
     }
 
     #[test]
-    fn a_day_keeps_at_most_five_lines_and_rejects_non_calendars() {
-        let events: String = (0..7)
+    fn a_day_keeps_up_to_the_data_limit_and_rejects_non_calendars() {
+        let events: String = (0..MAX_EVENTS_PER_DAY + 2)
             .map(|index| {
                 format!(
-                    "BEGIN:VEVENT\r\nUID:{index}\r\nDTSTART;TZID=Asia/Tokyo:20261222T1{index}0000\r\nSUMMARY:予定{index}\r\nEND:VEVENT\r\n"
+                    "BEGIN:VEVENT\r\nUID:{index}\r\nDTSTART;TZID=Asia/Tokyo:20261222T10{index:02}00\r\nSUMMARY:予定{index}\r\nEND:VEVENT\r\n"
                 )
             })
             .collect();
