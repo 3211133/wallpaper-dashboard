@@ -210,6 +210,10 @@ impl ClockStyle {
 pub struct WeekLayout {
     /// 0 = this week, 1 = next week, 2 = the week after.
     pub offset: u8,
+    /// First day within the week (zero-based, relative to week-start).
+    pub day_offset: u8,
+    /// Number of consecutive days to place in this region.
+    pub day_count: u8,
     pub date_size: u32,
     pub detail_size: u32,
     pub max_events: u8,
@@ -481,6 +485,8 @@ mod tests {
             weight,
             kind: NodeKind::Week(WeekLayout {
                 offset,
+                day_offset: 0,
+                day_count: 7,
                 date_size: 150,
                 detail_size: 100,
                 max_events: 1,

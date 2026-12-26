@@ -2,7 +2,7 @@
 //! containers whose children share space by `weight`.
 
 use crate::clock::LocalDateTime;
-use crate::data::MAX_NEWS_ITEMS;
+use crate::data::{MAX_EVENTS_PER_DAY, MAX_NEWS_ITEMS};
 use crate::layout::{
     color_string, fill_template, format_percent, parse_color, parse_percent, BatteryLayout,
     ClockLayout, ClockStyle, Direction, IconColors, Layout, NewsLayout, Node, NodeKind, SkyLayout,
@@ -334,6 +334,9 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
             reject_unknown_attributes(element, allowed_attributes(name))?;
             let offset = integer_attribute(element, "offset", 0, 2)?
                 .ok_or_else(|| missing(element, "offset"))? as u8;
+            let day_offset = integer_attribute(element, "day-offset", 0, 6)?.unwrap_or(0);
+            let day_count = integer_attribute(element, "day-count", 1, 7 - day_offset)?
+                .unwrap_or(7 - day_offset);
             let default_events = if offset == 0 { 2 } else { 1 };
             let detail_size = font_attribute(element, "detail-size")?;
             let show_weather = match element.attributes.get("weather") {
@@ -353,9 +356,11 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
             };
             NodeKind::Week(WeekLayout {
                 offset,
+                day_offset: day_offset as u8,
+                day_count: day_count as u8,
                 date_size: font_attribute(element, "date-size")?,
                 detail_size,
-                max_events: integer_attribute(element, "max-events", 0, 5)?
+                max_events: integer_attribute(element, "max-events", 0, MAX_EVENTS_PER_DAY as u32)?
                     .unwrap_or(default_events) as u8,
                 show_weather,
                 weather_size: match element.attributes.get("weather-size") {
@@ -478,14 +483,19 @@ fn write_node(output: &mut String, node: &Node, depth: usize) {
         ),
         NodeKind::Week(week) => format!(
             "offset=\"{}\" date-size=\"{}\" detail-size=\"{}\" max-events=\"{}\" \
-             weather=\"{}\" weather-size=\"{}\" more-text=\"{}\"",
+             weather=\"{}\" weather-size=\"{}\" more-text=\"{}\"{}",
             week.offset,
             format_percent(week.date_size),
             format_percent(week.detail_size),
             week.max_events,
             if week.show_weather { "show" } else { "hide" },
             format_percent(week.weather_size),
-            escape_attribute(&week.more_text)
+            escape_attribute(&week.more_text),
+            if week.day_offset == 0 && week.day_count == 7 {
+                String::new()
+            } else {
+                format!(" day-offset=\"{}\" day-count=\"{}\"", week.day_offset, week.day_count)
+            }
         ),
         NodeKind::Sky(sky) => format!(
             "title=\"{}\" font-size=\"{}\" rain-highlight-at=\"{}\" rain-label=\"{}\" \
@@ -911,6 +921,8 @@ pub(crate) fn allowed_attributes(element: &str) -> &'static [&'static str] {
         "week" => &[
             "weight",
             "offset",
+            "day-offset",
+            "day-count",
             "date-size",
             "detail-size",
             "max-events",
@@ -1233,6 +1245,30 @@ mod tests {
     #[test]
     fn bundled_xml_places_all_three_weeks() {
         assert_eq!(week_offsets(BUNDLED), vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn day_ranges_can_share_a_row_with_different_weights() {
+        let source = r##"<wallpaper version="2" background="#111111" panel="#222222"
+            accent="#333333" text="#444444" muted="#555555" week-start="monday">
+          <row>
+            <week offset="0" day-offset="0" day-count="5" weight="10"
+                  date-size="2%" detail-size="1%" max-events="12"/>
+            <week offset="0" day-offset="5" day-count="2" weight="2"
+                  date-size="1%" detail-size="1%"/>
+          </row>
+        </wallpaper>"##;
+        let layout = parse_source(source).unwrap();
+        assert_eq!(parse_source(&to_xml(&layout)).unwrap(), layout);
+        let placed = layout.resolve(1200, 800).unwrap();
+        assert_eq!(placed.len(), 2);
+        assert_eq!(placed[0].region.width, 1000);
+        assert_eq!(placed[1].region.width, 200);
+        let NodeKind::Week(week) = placed[0].kind else {
+            panic!("expected week");
+        };
+        assert_eq!((week.day_offset, week.day_count, week.max_events), (0, 5, 12));
+        assert!(parse_source(&source.replace("day-count=\"2\"", "day-count=\"3\"")).is_err());
     }
 
     #[test]

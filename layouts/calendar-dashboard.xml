@@ -8,6 +8,12 @@
   - Components: system (PC load), battery, clock, week (offset 0 = this
     week, 1 = next, 2 = the week after), news, sky (today's rain chance,
     sunrise, sunset and moon), spacer (empty space).
+  - A week may show only a range of days (day-offset=0..6 and day-count).
+    With week-start="monday", a row containing these two elements gives
+    weekdays about twice as much width per day as Saturday/Sunday:
+    <week offset="0" day-offset="0" day-count="5" weight="10" date-size="2%" detail-size="1%" max-events="12" />
+    <week offset="0" day-offset="5" day-count="2" weight="2" date-size="1.5%" detail-size="1%" />
+    Single-day ranges can be placed independently in rows/columns.
   - Words on screen, which PC items and drives to show, the date and time
     format, the first day of the week and the icon colors are attributes
     too: layout-v2.xsd lists each one with its default.
