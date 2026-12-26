@@ -2,7 +2,8 @@
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SystemStats {
-    /// Busy share of all cores over a short sample, in percent.
+    /// Busy share of all cores since the previous measurement (a few
+    /// minutes), or over a short sample when there is none, in percent.
     pub cpu_percent: u8,
     pub memory_percent: u8,
     /// Fixed (internal) drives in letter order: C:, D:, ...
@@ -27,13 +28,39 @@ impl DiskSpace {
     }
 }
 
-/// How long the CPU is watched to measure its load.
+/// Windows' running CPU time counters (100 ns units, all cores), kept so
+/// the next measurement can compare against them instead of waiting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CpuTimes {
+    pub idle: u64,
+    /// Kernel + user time; kernel time includes idle time.
+    pub total: u64,
+    /// When the PC started, in Unix seconds: counters restart at boot.
+    pub boot: u64,
+}
+
+/// Busy share between two readings of the counters, or `None` when they do
+/// not belong together (another boot, or no time passed).
+pub fn cpu_percent_between(before: CpuTimes, after: CpuTimes) -> Option<u8> {
+    if before.boot.abs_diff(after.boot) > 5 || after.total <= before.total {
+        return None;
+    }
+    let total = after.total - before.total;
+    let idle = after.idle.checked_sub(before.idle)?.min(total);
+    Some(((total - idle) * 100 / total) as u8)
+}
+
+/// How long the CPU is watched when there is no earlier reading to compare
+/// against (the first run, or the first after a restart).
 #[cfg(windows)]
 const CPU_SAMPLE: std::time::Duration = std::time::Duration::from_millis(250);
 
-/// Reads the current values. A value Windows refuses to give stays 0.
+/// Reads the current values. A value Windows refuses to give stays 0. With
+/// `previous` counters from this boot, the CPU load is the average since
+/// then and nothing waits; otherwise it is sampled for `CPU_SAMPLE`.
+/// Returns the counters to pass next time.
 #[cfg(windows)]
-pub fn read_system_stats() -> SystemStats {
+pub fn read_system_stats(previous: Option<CpuTimes>) -> (SystemStats, Option<CpuTimes>) {
     #[repr(C)]
     #[derive(Default)]
     struct FileTime {
@@ -75,6 +102,13 @@ pub fn read_system_stats() -> SystemStats {
         fn GetDriveTypeW(root: *const u16) -> u32;
     }
 
+    // SAFETY: no arguments; returns milliseconds since boot.
+    let uptime_seconds = unsafe { GetTickCount64() } / 1_000;
+    let boot = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+        .saturating_sub(uptime_seconds);
     let cpu_times = || {
         let (mut idle, mut kernel, mut user) = (
             FileTime::default(),
@@ -83,17 +117,27 @@ pub fn read_system_stats() -> SystemStats {
         );
         // SAFETY: the three out-parameters are valid, writable FILETIMEs.
         let ok = unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) } != 0;
-        // Kernel time includes idle time.
-        ok.then(|| (idle.value(), kernel.value() + user.value()))
+        ok.then(|| CpuTimes {
+            idle: idle.value(),
+            total: kernel.value() + user.value(),
+            boot,
+        })
     };
     let mut stats = SystemStats::default();
-    if let Some((idle_before, total_before)) = cpu_times() {
-        std::thread::sleep(CPU_SAMPLE);
-        if let Some((idle_after, total_after)) = cpu_times() {
-            let total = total_after.saturating_sub(total_before);
-            let idle = idle_after.saturating_sub(idle_before).min(total);
-            if let Some(percent) = ((total - idle) * 100).checked_div(total) {
-                stats.cpu_percent = percent as u8;
+    let now = cpu_times();
+    let since_previous = previous
+        .zip(now)
+        .and_then(|(before, after)| cpu_percent_between(before, after));
+    let mut latest = now;
+    match since_previous {
+        Some(percent) => stats.cpu_percent = percent,
+        None => {
+            if let Some(before) = now {
+                std::thread::sleep(CPU_SAMPLE);
+                latest = cpu_times();
+                if let Some(percent) = latest.and_then(|after| cpu_percent_between(before, after)) {
+                    stats.cpu_percent = percent;
+                }
             }
         }
     }
@@ -132,12 +176,11 @@ pub fn read_system_stats() -> SystemStats {
         }
     }
 
-    // SAFETY: no arguments; returns milliseconds since boot.
-    stats.uptime_seconds = unsafe { GetTickCount64() } / 1_000;
-    stats
+    stats.uptime_seconds = uptime_seconds;
+    (stats, latest)
 }
 
 #[cfg(not(windows))]
-pub fn read_system_stats() -> SystemStats {
-    SystemStats::default()
+pub fn read_system_stats(_previous: Option<CpuTimes>) -> (SystemStats, Option<CpuTimes>) {
+    (SystemStats::default(), None)
 }
