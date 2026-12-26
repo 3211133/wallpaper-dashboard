@@ -4,11 +4,14 @@ use crate::config::{read_config, Config};
 use crate::data::{self, CalendarSnapshot};
 use crate::layout::compiled;
 use crate::logging::Logger;
-use crate::render::render_bmp;
+use crate::render::{render_image, RenderInput, StaticLayerOutcome};
 use std::error::Error;
 use std::time::Instant;
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
+
+/// Data-folder subfolder for the static layer of each screen size.
+const STATIC_CACHE_DIR: &str = "cache";
 
 pub(super) struct RenderInputs {
     pub(super) config: Config,
@@ -18,6 +21,8 @@ pub(super) struct RenderInputs {
     pub(super) clock: LocalDateTime,
     pub(super) layout: crate::layout::Layout,
     pub(super) layout_fingerprint: String,
+    /// Where the static layer of each screen size is kept.
+    pub(super) static_cache: Option<std::path::PathBuf>,
 }
 
 pub(super) fn render_command(
@@ -115,6 +120,7 @@ pub(super) fn read_render_inputs(
         clock: now_local(),
         layout,
         layout_fingerprint,
+        static_cache: Some(crate::paths::data(STATIC_CACHE_DIR)),
     })
 }
 
@@ -125,20 +131,35 @@ pub(super) fn render_loaded_inputs(
 ) -> AppResult<()> {
     logger.debug("render.started", "rendering PNG")?;
     let started = Instant::now();
-    render_bmp(
-        &inputs.config,
-        inputs.data.as_ref(),
-        inputs.clock,
-        &inputs.bluetooth_batteries,
-        &inputs.system_stats,
-        &inputs.layout,
-        output_path,
-    )?;
+    let input = RenderInput {
+        config: &inputs.config,
+        calendar: inputs.data.as_ref(),
+        clock: inputs.clock,
+        bluetooth_batteries: &inputs.bluetooth_batteries,
+        system_stats: &inputs.system_stats,
+        layout: &inputs.layout,
+    };
+    let report = render_image(&input, inputs.static_cache.as_deref(), output_path)?;
+    let static_layer = match &report.static_layer {
+        StaticLayerOutcome::Loaded => "loaded".to_owned(),
+        StaticLayerOutcome::Created(reason) => format!("created ({reason})"),
+        StaticLayerOutcome::NotSaved(reason) => format!("not_saved ({reason})"),
+        StaticLayerOutcome::Uncached => "uncached".to_owned(),
+    };
+    if let StaticLayerOutcome::NotSaved(reason) = &report.static_layer {
+        logger.info(
+            "render.static_layer.not_saved",
+            &format!("the static layer is drawn again next time: {reason}"),
+        )?;
+    }
     logger.debug(
         "render.completed",
         &format!(
-            "elapsed_ms={} width={} height={}",
+            "elapsed_ms={} static_ms={} dynamic_ms={} write_ms={} static_layer={static_layer} width={} height={}",
             started.elapsed().as_millis(),
+            report.static_elapsed.as_millis(),
+            report.dynamic_elapsed.as_millis(),
+            report.write_elapsed.as_millis(),
             inputs.config.width,
             inputs.config.height
         ),
