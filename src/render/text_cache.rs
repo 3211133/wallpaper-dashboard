@@ -127,6 +127,11 @@ impl TextCache {
         if self.misses == 0 && self.stored.is_empty() {
             return Ok(());
         }
+        // Text drawn in a fallback face must not be reused once the bundled
+        // font loads again.
+        if crate::platform::system_font::bundled_font_failed() {
+            return Err("the bundled font did not load".to_owned());
+        }
         let mut bytes = Vec::new();
         bytes.extend_from_slice(MAGIC);
         bytes.extend_from_slice(&FORMAT_VERSION.to_le_bytes());

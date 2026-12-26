@@ -61,6 +61,13 @@ pub(super) fn load_or_create(
         Err(error) => format!("cannot read {}: {error}", path.display()),
     };
     let canvas = draw()?;
+    // Drawn in a fallback face: correct for now, but not worth keeping.
+    if crate::platform::system_font::bundled_font_failed() {
+        return Ok((
+            canvas,
+            StaticLayerOutcome::NotSaved(format!("{reason}; the bundled font did not load")),
+        ));
+    }
     let outcome = match save(dir, &path, key, &canvas) {
         Ok(()) => StaticLayerOutcome::Created(reason),
         Err(error) => StaticLayerOutcome::NotSaved(format!("{reason}; {error}")),
@@ -166,7 +173,24 @@ pub(super) fn program_key() -> u64 {
     key.write(file_stamp(std::env::current_exe().ok().as_deref()).as_bytes());
     let font = crate::paths::resource(crate::platform::system_font::BUNDLED_FONT_FILE);
     key.write(file_stamp(Some(&font)).as_bytes());
+    // Installed fonts: a layout may name one, and Windows fills glyphs the
+    // bundled font lacks from them. Adding or removing a font changes the
+    // folder's modification time.
+    for fonts in installed_font_folders() {
+        key.write(file_stamp(Some(&fonts)).as_bytes());
+    }
     key.finish()
+}
+
+fn installed_font_folders() -> Vec<PathBuf> {
+    let mut folders = Vec::new();
+    if let Some(windows) = std::env::var_os("WINDIR") {
+        folders.push(PathBuf::from(windows).join("Fonts"));
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        folders.push(PathBuf::from(local).join("Microsoft\\Windows\\Fonts"));
+    }
+    folders
 }
 
 /// Size and modification time, or "none" for a missing file.
