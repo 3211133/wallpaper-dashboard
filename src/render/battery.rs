@@ -33,6 +33,12 @@ pub(super) fn draw_bluetooth_battery_header(
         let slot_x =
             region.x + region.width - (position as i32 + 1) * slot_width - position as i32 * gap;
         let level_color = battery_fill_color(battery.percent, layout, battery_layout);
+        canvas.touch(
+            slot_x + (slot_width - icon_size) / 2,
+            top,
+            icon_size,
+            icon_size,
+        );
         device_icon::draw(
             &mut canvas.pixels,
             canvas.width,

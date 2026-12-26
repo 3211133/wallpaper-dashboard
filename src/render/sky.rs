@@ -215,6 +215,7 @@ fn draw_moon(
     let left = (cx - radius).floor() as i32;
     let top = (cy - radius).floor() as i32;
     let size = (radius * 2.0).ceil() as i32 + 1;
+    canvas.touch(left, top, size, size);
     for row in top.max(0)..(top + size).min(canvas.height as i32) {
         for column in left.max(0)..(left + size).min(canvas.width as i32) {
             let (mut disc, mut lit) = (0u32, 0u32);

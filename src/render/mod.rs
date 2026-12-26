@@ -105,9 +105,14 @@ fn compose(input: &RenderInput, cache_dir: Option<&Path>) -> AppResult<(Canvas, 
         })?,
         None => (draw_static_layer(input)?, StaticLayerOutcome::Uncached),
     };
+    canvas.guard = Some(canvas::OverlapGuard::new(
+        canvas.pixels.clone(),
+        static_frames(input)?,
+    ));
     let static_elapsed = started.elapsed();
     let started = Instant::now();
     draw(&mut canvas, input, Pass::Dynamic)?;
+    canvas.guard = None;
     Ok((
         canvas,
         RenderReport {
@@ -129,6 +134,14 @@ fn blank_canvas(input: &RenderInput) -> Canvas {
     // small leak is fine.
     canvas.text_face = Box::leak(input.layout.font.clone().into_boxed_str());
     canvas
+}
+
+/// Where the static layer's frames are and in which order the one-pass
+/// drawing put them, without painting anything.
+fn static_frames(input: &RenderInput) -> AppResult<Vec<canvas::Frame>> {
+    let mut recorder = Canvas::recorder(input.config.width, input.config.height);
+    draw(&mut recorder, input, Pass::Static)?;
+    Ok(recorder.recorded_frames())
 }
 
 fn draw_static_layer(input: &RenderInput) -> AppResult<Canvas> {
@@ -156,7 +169,8 @@ fn draw(canvas: &mut Canvas, input: &RenderInput, pass: Pass) -> AppResult<()> {
     let dates = three_weeks(today, layout.week_start);
     let dynamic = pass.draws_dynamic();
 
-    for item in &placed {
+    for (index, item) in placed.iter().enumerate() {
+        canvas.set_order((index + 1, 0));
         let region = item.region;
         match item.kind {
             NodeKind::Battery(battery) if dynamic => battery::draw_bluetooth_battery_header(
@@ -202,6 +216,7 @@ fn draw(canvas: &mut Canvas, input: &RenderInput, pass: Pass) -> AppResult<()> {
             _ => {}
         }
     }
+    canvas.set_order((usize::MAX, 0));
     Ok(())
 }
 
