@@ -17,6 +17,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const DEFAULT_CACHE_FILE: &str = "data/sensors-cache.txt";
 pub const MAX_AGE_SECONDS: u64 = 300;
+/// Counters older than this are not compared against: after hours without
+/// updates (logged off, asleep) the average would hide the current load.
+const MAX_CPU_GAP_SECONDS: u64 = 3 * MAX_AGE_SECONDS;
 const FORMAT: &str = "sensors-v1";
 
 pub struct Sensors {
@@ -44,7 +47,9 @@ pub fn read_sensors(rules: &[DeviceRule], cache_path: &Path) -> Sensors {
                 measured: false,
             };
         }
-        previous_cpu = cached.cpu_times;
+        if cached.measured_at <= now && now - cached.measured_at <= MAX_CPU_GAP_SECONDS {
+            previous_cpu = cached.cpu_times;
+        }
     }
     let batteries = read_connected_batteries(rules);
     let (stats, cpu_times) = read_system_stats(previous_cpu);
