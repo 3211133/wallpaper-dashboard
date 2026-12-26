@@ -2,6 +2,7 @@
 
 use super::canvas::{draw_calendar_line, frame_width, mix, percentage_pixels, Canvas};
 use super::weather_icon;
+use super::Pass;
 use crate::calendar::{CalendarDate, Holidays};
 use crate::data::CalendarSnapshot;
 use crate::layout::{fill_template, Layout, PixelRegion, WeekLayout};
@@ -21,6 +22,7 @@ pub(super) fn draw_week(
     calendar: Option<&CalendarSnapshot>,
     holidays: &Holidays,
     canvas_height: i32,
+    pass: Pass,
 ) -> AppResult<()> {
     let week_index = usize::from(week.offset);
     let is_current_week = week_index == 0;
@@ -40,26 +42,56 @@ pub(super) fn draw_week(
     let info_font = percentage_pixels(week.detail_size, canvas_height);
     let cell_y = week_region.y;
     let cell_height = week_region.height.max(1);
+    // Square outlines on the background; today gets the accent outline
+    // and a faint accent fill, later weeks a dimmer outline. The ordinary
+    // outlines do not change from day to day, so they belong to the static
+    // layer; today's outline is drawn over its cell with the rest.
+    let border = frame_width(canvas_height);
+    let plain = if is_current_week {
+        (layout.panel, layout.background)
+    } else {
+        (
+            mix(layout.background, layout.panel, 2, 3),
+            layout.background,
+        )
+    };
+    let today_frame = (layout.accent, mix(layout.background, layout.accent, 1, 8));
+    let component = canvas.order.0;
     for column in 0..usize::from(week.day_count) {
-        let date = dates[week_index * 7 + usize::from(week.day_offset) + column];
+        canvas.set_order((component, column + 1));
         let x = week_region.x + column as i32 * (column_width + column_gap);
+        if pass.draws_static() {
+            canvas.frame(
+                x,
+                cell_y,
+                column_width,
+                cell_height,
+                border,
+                plain.0,
+                plain.1,
+            );
+        }
+        if !pass.draws_dynamic() {
+            continue;
+        }
+        let date = dates[week_index * 7 + usize::from(week.day_offset) + column];
         let day =
             calendar.and_then(|snapshot| snapshot.days.iter().find(|entry| entry.date == date));
         let is_today = date == today;
-        // Square outlines on the background; today gets the accent outline
-        // and a faint accent fill, later weeks a dimmer outline.
-        let border = frame_width(canvas_height);
-        let (line, fill) = if is_today {
-            (layout.accent, mix(layout.background, layout.accent, 1, 8))
-        } else if is_current_week {
-            (layout.panel, layout.background)
+        let fill = if is_today {
+            canvas.frame(
+                x,
+                cell_y,
+                column_width,
+                cell_height,
+                border,
+                today_frame.0,
+                today_frame.1,
+            );
+            today_frame.1
         } else {
-            (
-                mix(layout.background, layout.panel, 2, 3),
-                layout.background,
-            )
+            plain.1
         };
-        canvas.frame(x, cell_y, column_width, cell_height, border, line, fill);
 
         let text_x = x + padding;
         let text_width = (column_width - padding * 2).max(1);
@@ -239,15 +271,11 @@ fn draw_weather_corner(
     if icon_x < x {
         return Ok(());
     }
-    weather_icon::draw(
-        &mut canvas.pixels,
-        canvas.width,
-        canvas.height,
+    canvas.paint_icon(
         icon_x,
         top,
         icon_size,
-        icon,
-        icon_colors,
+        &weather_icon::layers(icon, icon_colors),
     );
     // "12° / 7°" -> "12°/7°" in the bitmap digits the dates use, a size
     // smaller if it would not fit.

@@ -1,6 +1,6 @@
 //! Line-art pictures of Bluetooth device kinds for the battery display.
 
-use super::vector::{paint, Layer, Shape};
+use super::vector::{Layer, Shape};
 use crate::devices::DeviceKind;
 
 fn round_rect(x0: f32, y0: f32, x1: f32, y1: f32, r: f32) -> Shape {
@@ -12,7 +12,7 @@ fn line(x0: f32, y0: f32, x1: f32, y1: f32, r: f32) -> Shape {
 }
 
 /// Shapes in `color`, with holes cut out in `background`.
-fn layers(kind: DeviceKind, color: [u8; 3], background: [u8; 3]) -> Vec<Layer> {
+pub(super) fn layers(kind: DeviceKind, color: [u8; 3], background: [u8; 3]) -> Vec<Layer> {
     match kind {
         DeviceKind::Keyboard => {
             let mut keys = Vec::new();
@@ -105,27 +105,4 @@ fn layers(kind: DeviceKind, color: [u8; 3], background: [u8; 3]) -> Vec<Layer> {
             ],
         }],
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn draw(
-    pixels: &mut [u8],
-    canvas_width: u32,
-    canvas_height: u32,
-    x: i32,
-    y: i32,
-    size: i32,
-    kind: DeviceKind,
-    color: [u8; 3],
-    background: [u8; 3],
-) {
-    paint(
-        pixels,
-        canvas_width,
-        canvas_height,
-        x,
-        y,
-        size,
-        &layers(kind, color, background),
-    );
 }
