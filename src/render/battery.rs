@@ -192,7 +192,7 @@ mod tests {
             None,
             now_local(),
             &fixture_batteries(),
-            &crate::platform::system_stats::read_system_stats(),
+            &crate::platform::system_stats::read_system_stats(None).0,
             &layout,
             &output_path,
         )
