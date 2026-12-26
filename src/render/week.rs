@@ -56,7 +56,9 @@ pub(super) fn draw_week(
         )
     };
     let today_frame = (layout.accent, mix(layout.background, layout.accent, 1, 8));
+    let component = canvas.order.0;
     for column in 0..usize::from(week.day_count) {
+        canvas.set_order((component, column + 1));
         let x = week_region.x + column as i32 * (column_width + column_gap);
         if pass.draws_static() {
             canvas.frame(

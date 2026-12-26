@@ -9,7 +9,14 @@ use std::path::PathBuf;
 
 const BUNDLED_LAYOUT: &str = include_str!("../../layouts/calendar-dashboard.xml");
 const SAMPLE_DATA: &str = include_str!("../../examples/calendar-dashboard-data-v2.json");
-const SIZES: [(u32, u32); 4] = [(1920, 1080), (2560, 1440), (1366, 768), (1024, 768)];
+const SIZES: [(u32, u32); 6] = [
+    (1920, 1080),
+    (2560, 1440),
+    (1366, 768),
+    (1024, 768),
+    (1080, 1920),
+    (768, 1366),
+];
 
 fn config(width: u32, height: u32) -> Config {
     Config {
