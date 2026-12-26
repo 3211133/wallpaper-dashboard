@@ -138,6 +138,28 @@ fn splitting_the_drawing_changes_no_pixel() {
     }
 }
 
+/// A sky panel so short that each row's divider and label overlap the
+/// digits of the row above.
+#[test]
+fn a_cramped_sky_panel_matches_too() {
+    let source = BUNDLED_LAYOUT
+        .replace(r#"<row weight="348""#, r#"<row weight="30""#)
+        .replace(
+            r#"<sky weight="2" title="今日の空" font-size="1.80%""#,
+            r#"<sky weight="2" title="今日の空" font-size="4.00%""#,
+        );
+    let layout = crate::layout::source::parse_source(&source).unwrap();
+    let data = snapshot(false);
+    for (width, height) in [(1920, 1080), (3840, 2160)] {
+        let config = config(width, height);
+        let (split, _) = picture(&config, &layout, Some(&data), 0, None);
+        assert!(
+            split == one_pass_picture(&config, &layout, Some(&data)),
+            "{width}x{height}"
+        );
+    }
+}
+
 #[test]
 fn the_cached_layer_gives_the_same_picture() {
     let scratch = Scratch::new("same");
