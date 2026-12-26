@@ -37,8 +37,12 @@ pub(super) struct TextCache {
 impl TextCache {
     /// Reads `path`; a missing, damaged or stale file gives an empty cache.
     pub(super) fn load(path: PathBuf, key: u64) -> Self {
-        let stored = fs::read(&path)
+        // A text cache is a few MB at 4K; anything far larger is not ours.
+        const MAX_LEN: u64 = 256 << 20;
+        let stored = fs::metadata(&path)
             .ok()
+            .filter(|metadata| metadata.len() <= MAX_LEN)
+            .and_then(|_| fs::read(&path).ok())
             .and_then(|bytes| decode(&bytes, key))
             .unwrap_or_default();
         TextCache {

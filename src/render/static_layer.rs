@@ -39,8 +39,17 @@ pub(super) fn load_or_create(
 ) -> AppResult<(Canvas, StaticLayerOutcome)> {
     let key = cache_key(config, layout);
     let path = cache_path(dir, config.width, config.height);
-    let reason = match fs::read(&path) {
-        Ok(bytes) => match decode(&bytes, key, config.width, config.height) {
+    let expected_len = (HEADER_LEN + config.width as usize * config.height as usize * 3) as u64;
+    // Check the size first, so a stray file of the wrong size is never read.
+    let read = fs::metadata(&path).and_then(|metadata| {
+        if metadata.len() == expected_len {
+            fs::read(&path)
+        } else {
+            Ok(Vec::new())
+        }
+    });
+    let reason = match read {
+        Ok(bytes) => match decode(bytes, key, config.width, config.height) {
             Ok(pixels) => {
                 let mut canvas = draw_target(config, layout);
                 canvas.pixels = pixels;
@@ -69,7 +78,8 @@ fn draw_target(config: &Config, layout: &Layout) -> Canvas {
     canvas
 }
 
-fn decode(bytes: &[u8], key: u64, width: u32, height: u32) -> Result<Vec<u8>, String> {
+/// The pixels, reusing the file's buffer.
+fn decode(mut bytes: Vec<u8>, key: u64, width: u32, height: u32) -> Result<Vec<u8>, String> {
     let expected = width as usize * height as usize * 3;
     if bytes.len() < HEADER_LEN || &bytes[..4] != MAGIC {
         return Err("cache file is damaged".to_owned());
@@ -84,7 +94,8 @@ fn decode(bytes: &[u8], key: u64, width: u32, height: u32) -> Result<Vec<u8>, St
     if (u32_at(16), u32_at(20)) != (width, height) || bytes.len() - HEADER_LEN != expected {
         return Err("cache file is damaged".to_owned());
     }
-    Ok(bytes[HEADER_LEN..].to_vec())
+    bytes.drain(..HEADER_LEN);
+    Ok(bytes)
 }
 
 fn save(dir: &Path, path: &Path, key: u64, canvas: &Canvas) -> AppResult<()> {
@@ -105,8 +116,34 @@ fn save(dir: &Path, path: &Path, key: u64, canvas: &Canvas) -> AppResult<()> {
     }
     fs::rename(&temp, path).map_err(|error| {
         let _ = fs::remove_file(&temp);
-        format!("cannot save {}: {error}", path.display()).into()
-    })
+        format!("cannot save {}: {error}", path.display())
+    })?;
+    remove_leftovers(dir);
+    Ok(())
+}
+
+/// Temporary files of runs that stopped between writing and renaming, and
+/// the single text cache file of earlier builds. Only files older than an
+/// hour go, so a save in progress in another run is left alone.
+pub(super) fn remove_leftovers(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3_600);
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let leftover = name == "text.bin"
+            || (name.ends_with(".tmp")
+                && (name.starts_with("static-") || name.starts_with("text-")));
+        let old = entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .is_ok_and(|modified| modified < hour_ago);
+        if leftover && old {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// What the static layer is drawn from. Uses FNV-1a so the value stays the

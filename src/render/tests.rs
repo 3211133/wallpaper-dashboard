@@ -293,3 +293,47 @@ fn monitors_of_different_sizes_keep_their_own_text() {
     assert_eq!(small_again.text_drawn, 0);
     assert_eq!(large_again.text_drawn, 0);
 }
+
+#[test]
+fn old_leftover_files_are_removed_and_recent_ones_kept() {
+    let scratch = Scratch::new("leftovers");
+    fs::create_dir_all(&scratch.0).unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(7_200);
+    let make = |name: &str, aged: bool| {
+        let path = scratch.0.join(name);
+        fs::write(&path, b"x").unwrap();
+        if aged {
+            fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
+        }
+        path
+    };
+    let stale_temp = make("static-1920x1080.rgb.123.tmp", true);
+    let old_text = make("text.bin", true);
+    let fresh_temp = make("text-1920x1080.bin.456.tmp", false);
+    let other = make("notes.tmp", true);
+    super::static_layer::remove_leftovers(&scratch.0);
+    assert!(!stale_temp.exists());
+    assert!(!old_text.exists());
+    assert!(fresh_temp.exists());
+    assert!(other.exists());
+}
+
+#[test]
+fn a_cache_file_of_the_wrong_size_is_not_used() {
+    let scratch = Scratch::new("size");
+    let layout = layout();
+    let config = config(1366, 768);
+    fs::create_dir_all(&scratch.0).unwrap();
+    fs::write(cache_path(&scratch.0, 1366, 768), vec![0u8; 1_000]).unwrap();
+    let (pixels, outcome) = picture(&config, &layout, None, 0, Some(&scratch.0));
+    assert_eq!(
+        outcome,
+        StaticLayerOutcome::Created("cache file is damaged".to_owned())
+    );
+    assert!(pixels == picture(&config, &layout, None, 0, None).0);
+}
