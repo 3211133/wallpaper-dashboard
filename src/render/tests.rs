@@ -245,7 +245,7 @@ fn unchanged_text_is_copied_and_changed_text_is_drawn() {
     assert!(first_report.text_drawn > 20, "{}", first_report.text_drawn);
     assert!(first_report.text_not_saved.is_none());
     assert!(first == uncached);
-    assert!(super::text_cache::cache_path(&scratch.0).is_file());
+    assert!(super::text_cache::cache_path(&scratch.0, 1920, 1080).is_file());
 
     let (second, second_report) = report(&config, &layout, Some(&data), Some(&scratch.0));
     assert_eq!(second_report.text_drawn, 0);
@@ -259,10 +259,30 @@ fn unchanged_text_is_copied_and_changed_text_is_drawn() {
     assert!(changed == report(&config, &layout, Some(&data), None).0);
 
     // A damaged file is ignored and written again.
-    fs::write(super::text_cache::cache_path(&scratch.0), b"WDTC broken").unwrap();
+    fs::write(
+        super::text_cache::cache_path(&scratch.0, 1920, 1080),
+        b"WDTC broken",
+    )
+    .unwrap();
     let (redrawn, redrawn_report) = report(&config, &layout, Some(&data), Some(&scratch.0));
     assert_eq!(redrawn_report.text_reused, 0);
     assert!(redrawn == changed);
     let (_, again) = report(&config, &layout, Some(&data), Some(&scratch.0));
     assert_eq!(again.text_drawn, 0);
+}
+
+#[test]
+fn monitors_of_different_sizes_keep_their_own_text() {
+    let scratch = Scratch::new("monitors");
+    let layout = layout();
+    let data = snapshot(false);
+    let small = config(1920, 1080);
+    let large = config(2560, 1440);
+    // One update run draws both monitors, one after the other.
+    report(&small, &layout, Some(&data), Some(&scratch.0));
+    report(&large, &layout, Some(&data), Some(&scratch.0));
+    let (_, small_again) = report(&small, &layout, Some(&data), Some(&scratch.0));
+    let (_, large_again) = report(&large, &layout, Some(&data), Some(&scratch.0));
+    assert_eq!(small_again.text_drawn, 0);
+    assert_eq!(large_again.text_drawn, 0);
 }

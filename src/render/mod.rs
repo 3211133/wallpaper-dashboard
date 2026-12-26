@@ -114,7 +114,10 @@ fn compose(input: &RenderInput, cache_dir: Option<&Path>) -> AppResult<(Canvas, 
     let static_elapsed = started.elapsed();
     let started = Instant::now();
     canvas.text_cache = cache_dir.map(|dir| {
-        text_cache::TextCache::load(text_cache::cache_path(dir), static_layer::program_key())
+        text_cache::TextCache::load(
+            text_cache::cache_path(dir, input.config.width, input.config.height),
+            static_layer::program_key(),
+        )
     });
     draw(&mut canvas, input, Pass::Dynamic)?;
     let (text_reused, text_drawn, text_not_saved) = match canvas.text_cache.take() {

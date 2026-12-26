@@ -5,7 +5,7 @@
 //! the same font, size, color and alignment, the saved pixels are copied in
 //! instead. The result is the same, pixel for pixel.
 //!
-//! File: `cache/text.bin` in the data folder. Header (little-endian):
+//! File: `cache/text-<width>x<height>.bin` in the data folder. Header (little-endian):
 //! `WDTC`, format version (u32), key (u64), entry count (u32); then for each
 //! entry its key (u64), byte length (u32) and the RGB pixels of its region.
 //! The header key covers the program and the bundled font file, so a new
@@ -158,8 +158,10 @@ impl TextCache {
     }
 }
 
-pub(super) fn cache_path(dir: &Path) -> PathBuf {
-    dir.join("text.bin")
+/// One file per screen size: `update` draws every monitor in one run, and
+/// with a single file each monitor would throw away the other's text.
+pub(super) fn cache_path(dir: &Path, width: u32, height: u32) -> PathBuf {
+    dir.join(format!("text-{width}x{height}.bin"))
 }
 
 /// Byte ranges of the region's rows in an RGB canvas.
