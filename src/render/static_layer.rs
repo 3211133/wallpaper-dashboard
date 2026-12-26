@@ -1,0 +1,159 @@
+//! The static layer cache: the background and the fixed outlines, headings
+//! and labels, drawn once per screen size and saved as raw RGB pixels, so
+//! the minute-by-minute update only draws what changes on top of a copy.
+//!
+//! File: `cache/static-<width>x<height>.rgb` in the data folder.
+//! Header (little-endian): `WDSL`, format version (u32), key (u64), width
+//! (u32), height (u32); then width × height × 3 bytes, row by row from the
+//! top. The key covers everything the static layer is drawn from: the
+//! layout, the screen size, the bundled font file and the program itself,
+//! so any change there makes the file stale and it is drawn again.
+
+use super::canvas::Canvas;
+use super::StaticLayerOutcome;
+use crate::config::Config;
+use crate::layout::Layout;
+use std::error::Error;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+type AppResult<T> = Result<T, Box<dyn Error>>;
+
+const MAGIC: &[u8; 4] = b"WDSL";
+const FORMAT_VERSION: u32 = 1;
+const HEADER_LEN: usize = 24;
+
+pub(super) fn cache_path(dir: &Path, width: u32, height: u32) -> PathBuf {
+    dir.join(format!("static-{width}x{height}.rgb"))
+}
+
+/// Reads the static layer for this layout and size from `dir`, or draws it
+/// with `draw` and saves it. A cache that cannot be read or written never
+/// stops the wallpaper from being drawn.
+pub(super) fn load_or_create(
+    dir: &Path,
+    config: &Config,
+    layout: &Layout,
+    draw: impl FnOnce() -> AppResult<Canvas>,
+) -> AppResult<(Canvas, StaticLayerOutcome)> {
+    let key = cache_key(config, layout);
+    let path = cache_path(dir, config.width, config.height);
+    let reason = match fs::read(&path) {
+        Ok(bytes) => match decode(&bytes, key, config.width, config.height) {
+            Ok(pixels) => {
+                let mut canvas = draw_target(config, layout);
+                canvas.pixels = pixels;
+                return Ok((canvas, StaticLayerOutcome::Loaded));
+            }
+            Err(reason) => reason,
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => "no cache file".to_owned(),
+        Err(error) => format!("cannot read {}: {error}", path.display()),
+    };
+    let canvas = draw()?;
+    let outcome = match save(dir, &path, key, &canvas) {
+        Ok(()) => StaticLayerOutcome::Created(reason),
+        Err(error) => StaticLayerOutcome::NotSaved(format!("{reason}; {error}")),
+    };
+    Ok((canvas, outcome))
+}
+
+/// An empty canvas with the layout's text face, for pixels read from the
+/// cache.
+fn draw_target(config: &Config, layout: &Layout) -> Canvas {
+    let mut canvas = Canvas::new(0, 0, layout.background);
+    canvas.width = config.width;
+    canvas.height = config.height;
+    canvas.text_face = Box::leak(layout.font.clone().into_boxed_str());
+    canvas
+}
+
+fn decode(bytes: &[u8], key: u64, width: u32, height: u32) -> Result<Vec<u8>, String> {
+    let expected = width as usize * height as usize * 3;
+    if bytes.len() < HEADER_LEN || &bytes[..4] != MAGIC {
+        return Err("cache file is damaged".to_owned());
+    }
+    let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+    if u32_at(4) != FORMAT_VERSION {
+        return Err("cache file has another format".to_owned());
+    }
+    if u64::from_le_bytes(bytes[8..16].try_into().unwrap()) != key {
+        return Err("layout, font or program changed".to_owned());
+    }
+    if (u32_at(16), u32_at(20)) != (width, height) || bytes.len() - HEADER_LEN != expected {
+        return Err("cache file is damaged".to_owned());
+    }
+    Ok(bytes[HEADER_LEN..].to_vec())
+}
+
+fn save(dir: &Path, path: &Path, key: u64, canvas: &Canvas) -> AppResult<()> {
+    fs::create_dir_all(dir).map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
+    let mut bytes = Vec::with_capacity(HEADER_LEN + canvas.pixels.len());
+    bytes.extend_from_slice(MAGIC);
+    bytes.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
+    bytes.extend_from_slice(&key.to_le_bytes());
+    bytes.extend_from_slice(&canvas.width.to_le_bytes());
+    bytes.extend_from_slice(&canvas.height.to_le_bytes());
+    bytes.extend_from_slice(&canvas.pixels);
+    // Another update may be writing the same file; each writes its own
+    // temporary file and the rename replaces the old one whole.
+    let temp = PathBuf::from(format!("{}.{}.tmp", path.display(), std::process::id()));
+    if let Err(error) = fs::write(&temp, &bytes) {
+        let _ = fs::remove_file(&temp);
+        return Err(format!("cannot write {}: {error}", temp.display()).into());
+    }
+    fs::rename(&temp, path).map_err(|error| {
+        let _ = fs::remove_file(&temp);
+        format!("cannot save {}: {error}", path.display()).into()
+    })
+}
+
+/// What the static layer is drawn from. Uses FNV-1a so the value stays the
+/// same from one build of the program to the next.
+pub(super) fn cache_key(config: &Config, layout: &Layout) -> u64 {
+    let mut key = Fnv::new();
+    key.write(env!("CARGO_PKG_VERSION").as_bytes());
+    // Any rebuild of the program may draw differently, even at the same
+    // version number.
+    key.write(file_stamp(std::env::current_exe().ok().as_deref()).as_bytes());
+    key.write(&config.width.to_le_bytes());
+    key.write(&config.height.to_le_bytes());
+    key.write(crate::layout::source::to_xml(layout).as_bytes());
+    let font = crate::paths::resource(crate::platform::system_font::BUNDLED_FONT_FILE);
+    key.write(file_stamp(Some(&font)).as_bytes());
+    key.finish()
+}
+
+/// Size and modification time, or "none" for a missing file.
+fn file_stamp(path: Option<&Path>) -> String {
+    let Some(metadata) = path.and_then(|path| fs::metadata(path).ok()) else {
+        return "none".to_owned();
+    };
+    let modified = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |time| time.as_nanos());
+    format!("{}:{modified}", metadata.len())
+}
+
+struct Fnv(u64);
+
+impl Fnv {
+    fn new() -> Self {
+        Fnv(0xcbf2_9ce4_8422_2325)
+    }
+
+    /// Each part is length-prefixed so "ab"+"c" and "a"+"bc" differ.
+    fn write(&mut self, bytes: &[u8]) {
+        for byte in (bytes.len() as u64).to_le_bytes().iter().chain(bytes) {
+            self.0 ^= u64::from(*byte);
+            self.0 = self.0.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}

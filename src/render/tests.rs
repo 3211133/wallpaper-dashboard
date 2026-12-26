@@ -1,0 +1,213 @@
+use super::static_layer::cache_path;
+use super::*;
+use crate::calendar::Holidays;
+use crate::config::WallpaperMode;
+use crate::platform::bluetooth_battery::BluetoothBattery;
+use crate::platform::system_stats::SystemStats;
+use std::fs;
+use std::path::PathBuf;
+
+const BUNDLED_LAYOUT: &str = include_str!("../../layouts/calendar-dashboard.xml");
+const SAMPLE_DATA: &str = include_str!("../../examples/calendar-dashboard-data-v2.json");
+const SIZES: [(u32, u32); 4] = [(1920, 1080), (2560, 1440), (1366, 768), (1024, 768)];
+
+fn config(width: u32, height: u32) -> Config {
+    Config {
+        width,
+        height,
+        wallpaper_mode: WallpaperMode::PerMonitor,
+        holidays: Holidays::default(),
+    }
+}
+
+fn layout() -> Layout {
+    crate::layout::source::parse_source(BUNDLED_LAYOUT).unwrap()
+}
+
+/// A day inside the sample data, so today's cell, events and weather are
+/// all drawn.
+fn clock(minute: u16) -> LocalDateTime {
+    LocalDateTime {
+        year: 2026,
+        month: 12,
+        day: 16,
+        hour: 9,
+        minute,
+    }
+}
+
+fn snapshot(stale: bool) -> CalendarSnapshot {
+    let mut snapshot = crate::data::parse_data(SAMPLE_DATA).unwrap();
+    snapshot.stale = stale;
+    snapshot
+}
+
+fn stats() -> SystemStats {
+    SystemStats {
+        cpu_percent: 42,
+        memory_percent: 77,
+        uptime_seconds: 93_784,
+        ..SystemStats::default()
+    }
+}
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "wallpaper-dashboard-static-{name}-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        Scratch(dir)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn picture(
+    config: &Config,
+    layout: &Layout,
+    calendar: Option<&CalendarSnapshot>,
+    minute: u16,
+    cache: Option<&Path>,
+) -> (Vec<u8>, StaticLayerOutcome) {
+    let batteries: Vec<BluetoothBattery> = Vec::new();
+    let stats = stats();
+    let input = RenderInput {
+        config,
+        calendar,
+        clock: clock(minute),
+        bluetooth_batteries: &batteries,
+        system_stats: &stats,
+        layout,
+    };
+    let (canvas, report) = compose(&input, cache).unwrap();
+    (canvas.pixels, report.static_layer)
+}
+
+/// The old way: each component drawn whole, one after another.
+fn one_pass_picture(
+    config: &Config,
+    layout: &Layout,
+    calendar: Option<&CalendarSnapshot>,
+) -> Vec<u8> {
+    let batteries: Vec<BluetoothBattery> = Vec::new();
+    let stats = stats();
+    let input = RenderInput {
+        config,
+        calendar,
+        clock: clock(0),
+        bluetooth_batteries: &batteries,
+        system_stats: &stats,
+        layout,
+    };
+    let mut canvas = blank_canvas(&input);
+    draw(&mut canvas, &input, Pass::Both).unwrap();
+    canvas.pixels
+}
+
+#[test]
+fn splitting_the_drawing_changes_no_pixel() {
+    let layout = layout();
+    for stale in [false, true] {
+        let data = snapshot(stale);
+        for calendar in [Some(&data), None] {
+            for (width, height) in SIZES {
+                let config = config(width, height);
+                let (split, _) = picture(&config, &layout, calendar, 0, None);
+                assert!(
+                    split == one_pass_picture(&config, &layout, calendar),
+                    "{width}x{height} stale={stale} data={}",
+                    calendar.is_some()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_cached_layer_gives_the_same_picture() {
+    let scratch = Scratch::new("same");
+    let layout = layout();
+    let data = snapshot(false);
+    for (width, height) in SIZES {
+        let config = config(width, height);
+        let (uncached, outcome) = picture(&config, &layout, Some(&data), 0, None);
+        assert_eq!(outcome, StaticLayerOutcome::Uncached);
+        let (created, outcome) = picture(&config, &layout, Some(&data), 0, Some(&scratch.0));
+        assert_eq!(
+            outcome,
+            StaticLayerOutcome::Created("no cache file".to_owned())
+        );
+        let (loaded, outcome) = picture(&config, &layout, Some(&data), 0, Some(&scratch.0));
+        assert_eq!(outcome, StaticLayerOutcome::Loaded);
+        assert!(created == uncached, "{width}x{height} created");
+        assert!(loaded == uncached, "{width}x{height} loaded");
+        // A later minute reuses the layer and still matches a full drawing.
+        let (later, outcome) = picture(&config, &layout, Some(&data), 1, Some(&scratch.0));
+        assert_eq!(outcome, StaticLayerOutcome::Loaded);
+        assert!(later == picture(&config, &layout, Some(&data), 1, None).0);
+    }
+    // One file per screen size.
+    for (width, height) in SIZES {
+        assert!(cache_path(&scratch.0, width, height).is_file());
+    }
+}
+
+#[test]
+fn a_changed_layout_or_damaged_file_is_drawn_again() {
+    let scratch = Scratch::new("stale");
+    let layout = layout();
+    let config = config(1920, 1080);
+    let path = cache_path(&scratch.0, 1920, 1080);
+    picture(&config, &layout, None, 0, Some(&scratch.0));
+
+    let mut recolored = layout.clone();
+    recolored.panel = [1, 2, 3];
+    let (pixels, outcome) = picture(&config, &recolored, None, 0, Some(&scratch.0));
+    assert_eq!(
+        outcome,
+        StaticLayerOutcome::Created("layout, font or program changed".to_owned())
+    );
+    assert!(pixels == picture(&config, &recolored, None, 0, None).0);
+
+    let bytes = fs::read(&path).unwrap();
+    fs::write(&path, &bytes[..bytes.len() - 1]).unwrap();
+    let (pixels, outcome) = picture(&config, &recolored, None, 0, Some(&scratch.0));
+    assert_eq!(
+        outcome,
+        StaticLayerOutcome::Created("cache file is damaged".to_owned())
+    );
+    assert!(pixels == picture(&config, &recolored, None, 0, None).0);
+
+    fs::write(&path, b"not a picture").unwrap();
+    let (_, outcome) = picture(&config, &recolored, None, 0, Some(&scratch.0));
+    assert_eq!(
+        outcome,
+        StaticLayerOutcome::Created("cache file is damaged".to_owned())
+    );
+    let (_, outcome) = picture(&config, &recolored, None, 0, Some(&scratch.0));
+    assert_eq!(outcome, StaticLayerOutcome::Loaded);
+}
+
+#[test]
+fn an_unwritable_cache_folder_still_draws() {
+    let scratch = Scratch::new("blocked");
+    // A file where the folder should be.
+    fs::write(&scratch.0, b"").unwrap();
+    let layout = layout();
+    let config = config(1366, 768);
+    let (pixels, outcome) = picture(&config, &layout, None, 0, Some(&scratch.0));
+    assert!(
+        matches!(outcome, StaticLayerOutcome::NotSaved(_)),
+        "{outcome:?}"
+    );
+    assert!(pixels == picture(&config, &layout, None, 0, None).0);
+    let _ = fs::remove_file(&scratch.0);
+}

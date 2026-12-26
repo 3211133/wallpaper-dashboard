@@ -1,6 +1,7 @@
 //! "Today's sky" panel: rain chance, sunrise, sunset and the moon.
 
 use super::canvas::{frame_width, mix, percentage_pixels, Canvas};
+use super::Pass;
 use crate::calendar::CalendarDate;
 use crate::clock::LocalDateTime;
 use crate::data::{CalendarSnapshot, DaySky};
@@ -21,27 +22,30 @@ pub(super) fn draw_sky(
     calendar: Option<&CalendarSnapshot>,
     clock: LocalDateTime,
     canvas_height: i32,
+    pass: Pass,
 ) -> AppResult<()> {
-    canvas.frame(
-        region.x,
-        region.y,
-        region.width,
-        region.height,
-        frame_width(canvas_height),
-        layout.panel,
-        layout.background,
-    );
     let font = percentage_pixels(sky_layout.font_size, canvas_height);
     let x = region.x + padding;
     let width = (region.width - padding * 2).max(1);
-    canvas.system_text(
-        x,
-        region.y + padding,
-        width,
-        font,
-        layout.accent,
-        &sky_layout.title,
-    )?;
+    if pass.draws_static() {
+        canvas.frame(
+            region.x,
+            region.y,
+            region.width,
+            region.height,
+            frame_width(canvas_height),
+            layout.panel,
+            layout.background,
+        );
+        canvas.system_text(
+            x,
+            region.y + padding,
+            width,
+            font,
+            layout.accent,
+            &sky_layout.title,
+        )?;
+    }
 
     let today = CalendarDate {
         year: clock.year,
@@ -98,17 +102,37 @@ pub(super) fn draw_sky(
     for (index, (label, value, color)) in entries.iter().enumerate() {
         let row_top = top + index as i32 * row_height;
         let middle = row_top + row_height / 2;
-        if index > 0 {
-            canvas.rect(x, row_top, width, 1, divider);
+        // Dividers and the first three labels are fixed; the moon's label
+        // is its phase name, which changes.
+        let label_is_static = index < 3;
+        if pass.draws_static() {
+            if index > 0 {
+                canvas.rect(x, row_top, width, 1, divider);
+            }
+            if label_is_static {
+                canvas.system_text(
+                    x,
+                    middle - font * 3 / 5,
+                    width / 2,
+                    font,
+                    layout.muted,
+                    label,
+                )?;
+            }
         }
-        canvas.system_text(
-            x,
-            middle - font * 3 / 5,
-            width / 2,
-            font,
-            layout.muted,
-            label,
-        )?;
+        if !pass.draws_dynamic() {
+            continue;
+        }
+        if !label_is_static {
+            canvas.system_text(
+                x,
+                middle - font * 3 / 5,
+                width / 2,
+                font,
+                layout.muted,
+                label,
+            )?;
+        }
         let value_width = value.chars().count() as i32 * 6 * scale - scale;
         let value_x = x + width - value_width;
         canvas.text(value_x, middle - 7 * scale / 2, value, scale, *color);
