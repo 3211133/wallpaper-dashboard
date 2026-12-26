@@ -102,37 +102,23 @@ pub(super) fn draw_sky(
     for (index, (label, value, color)) in entries.iter().enumerate() {
         let row_top = top + index as i32 * row_height;
         let middle = row_top + row_height / 2;
-        // Dividers and the first three labels are fixed; the moon's label
-        // is its phase name, which changes.
-        let label_is_static = index < 3;
-        if pass.draws_static() {
-            if index > 0 {
-                canvas.rect(x, row_top, width, 1, divider);
-            }
-            if label_is_static {
-                canvas.system_text(
-                    x,
-                    middle - font * 3 / 5,
-                    width / 2,
-                    font,
-                    layout.muted,
-                    label,
-                )?;
-            }
-        }
+        // Dividers and labels stay with the values: in a short panel a
+        // row's divider and label overlap the previous row's digits, and
+        // only drawing them in this order gives the same picture.
         if !pass.draws_dynamic() {
             continue;
         }
-        if !label_is_static {
-            canvas.system_text(
-                x,
-                middle - font * 3 / 5,
-                width / 2,
-                font,
-                layout.muted,
-                label,
-            )?;
+        if index > 0 {
+            canvas.rect(x, row_top, width, 1, divider);
         }
+        canvas.system_text(
+            x,
+            middle - font * 3 / 5,
+            width / 2,
+            font,
+            layout.muted,
+            label,
+        )?;
         let value_width = value.chars().count() as i32 * 6 * scale - scale;
         let value_x = x + width - value_width;
         canvas.text(value_x, middle - 7 * scale / 2, value, scale, *color);
@@ -153,13 +139,17 @@ pub(super) fn draw_sky(
 }
 
 /// Moon age in days at noon today (the Japanese almanac convention).
+/// From the given date alone, so the same clock always gives the same moon
+/// (the picture must not depend on the second it was drawn in).
 fn moon_age_at_local_noon(clock: LocalDateTime) -> f64 {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs_f64();
-    let minutes_to_noon = 720.0 - (f64::from(clock.hour) * 60.0 + f64::from(clock.minute));
-    moon_age(now + minutes_to_noon * 60.0)
+    let days = crate::data::ical::days_from_civil(
+        i64::from(clock.year),
+        i64::from(clock.month),
+        i64::from(clock.day),
+    );
+    let local_noon = days * 86_400 + 12 * 3_600;
+    let utc_noon = local_noon - crate::clock::local_utc_offset_minutes() * 60;
+    moon_age(utc_noon as f64)
 }
 
 /// Days since the last new moon. New moons follow Meeus, "Astronomical
