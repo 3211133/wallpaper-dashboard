@@ -108,6 +108,10 @@ fn settings_require_valid_coordinates_and_timezone() {
         parse_settings("latitude=35.6812\nlongitude=139.7671\ntimezone=Asia/Tokyo\n").unwrap();
     assert_eq!(settings.weather.unwrap().latitude, 35.6812);
     assert_eq!(settings.timezone, "Asia/Tokyo");
+    let with_bom =
+        parse_settings("\u{feff}latitude=35.6812\nlongitude=139.7671\ntimezone=Asia/Tokyo\n")
+            .unwrap();
+    assert_eq!(with_bom.weather.unwrap().latitude, 35.6812);
     assert!(parse_settings("latitude=\nlongitude=139\ntimezone=Asia/Tokyo\n").is_err());
     assert!(parse_settings("latitude=91\nlongitude=0\ntimezone=Asia/Tokyo\n").is_err());
 }
