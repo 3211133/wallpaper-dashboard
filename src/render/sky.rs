@@ -1,6 +1,7 @@
 //! "Today's sky" panel: rain chance, sunrise, sunset and the moon.
 
 use super::canvas::{frame_width, mix, percentage_pixels, Canvas};
+use super::Pass;
 use crate::calendar::CalendarDate;
 use crate::clock::LocalDateTime;
 use crate::data::{CalendarSnapshot, DaySky};
@@ -21,27 +22,30 @@ pub(super) fn draw_sky(
     calendar: Option<&CalendarSnapshot>,
     clock: LocalDateTime,
     canvas_height: i32,
+    pass: Pass,
 ) -> AppResult<()> {
-    canvas.frame(
-        region.x,
-        region.y,
-        region.width,
-        region.height,
-        frame_width(canvas_height),
-        layout.panel,
-        layout.background,
-    );
     let font = percentage_pixels(sky_layout.font_size, canvas_height);
     let x = region.x + padding;
     let width = (region.width - padding * 2).max(1);
-    canvas.system_text(
-        x,
-        region.y + padding,
-        width,
-        font,
-        layout.accent,
-        &sky_layout.title,
-    )?;
+    if pass.draws_static() {
+        canvas.frame(
+            region.x,
+            region.y,
+            region.width,
+            region.height,
+            frame_width(canvas_height),
+            layout.panel,
+            layout.background,
+        );
+        canvas.system_text(
+            x,
+            region.y + padding,
+            width,
+            font,
+            layout.accent,
+            &sky_layout.title,
+        )?;
+    }
 
     let today = CalendarDate {
         year: clock.year,
@@ -98,6 +102,12 @@ pub(super) fn draw_sky(
     for (index, (label, value, color)) in entries.iter().enumerate() {
         let row_top = top + index as i32 * row_height;
         let middle = row_top + row_height / 2;
+        // Dividers and labels stay with the values: in a short panel a
+        // row's divider and label overlap the previous row's digits, and
+        // only drawing them in this order gives the same picture.
+        if !pass.draws_dynamic() {
+            continue;
+        }
         if index > 0 {
             canvas.rect(x, row_top, width, 1, divider);
         }
@@ -129,13 +139,17 @@ pub(super) fn draw_sky(
 }
 
 /// Moon age in days at noon today (the Japanese almanac convention).
+/// From the given date alone, so the same clock always gives the same moon
+/// (the picture must not depend on the second it was drawn in).
 fn moon_age_at_local_noon(clock: LocalDateTime) -> f64 {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs_f64();
-    let minutes_to_noon = 720.0 - (f64::from(clock.hour) * 60.0 + f64::from(clock.minute));
-    moon_age(now + minutes_to_noon * 60.0)
+    let days = crate::data::ical::days_from_civil(
+        i64::from(clock.year),
+        i64::from(clock.month),
+        i64::from(clock.day),
+    );
+    let local_noon = days * 86_400 + 12 * 3_600;
+    let utc_noon = local_noon - crate::clock::local_utc_offset_minutes() * 60;
+    moon_age(utc_noon as f64)
 }
 
 /// Days since the last new moon. New moons follow Meeus, "Astronomical
@@ -191,6 +205,7 @@ fn draw_moon(
     let left = (cx - radius).floor() as i32;
     let top = (cy - radius).floor() as i32;
     let size = (radius * 2.0).ceil() as i32 + 1;
+    canvas.touch(left, top, size, size);
     for row in top.max(0)..(top + size).min(canvas.height as i32) {
         for column in left.max(0)..(left + size).min(canvas.width as i32) {
             let (mut disc, mut lit) = (0u32, 0u32);

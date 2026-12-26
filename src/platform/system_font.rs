@@ -38,10 +38,25 @@ impl TextStyle {
 /// Registers the bundled font (relative to the working directory, like the
 /// layout and data files) once per process. Nothing is installed in Windows.
 #[cfg(windows)]
+static BUNDLED_FONT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+/// True once this process has tried to register the bundled font and
+/// failed, so text fell back to another face. Never registers it itself:
+/// a run whose text all comes from the cache does not need the font.
+pub fn bundled_font_failed() -> bool {
+    #[cfg(windows)]
+    {
+        BUNDLED_FONT.get() == Some(&false)
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+#[cfg(windows)]
 fn bundled_font_loaded() -> bool {
-    use std::sync::OnceLock;
-    static LOADED: OnceLock<bool> = OnceLock::new();
-    *LOADED.get_or_init(|| {
+    *BUNDLED_FONT.get_or_init(|| {
         #[link(name = "gdi32")]
         unsafe extern "system" {
             fn AddFontResourceExW(name: *const u16, flags: u32, reserved: *mut c_void) -> i32;
@@ -62,6 +77,46 @@ fn bundled_font_loaded() -> bool {
     })
 }
 
+/// The part of the canvas `draw_text` reads and writes back: every pixel
+/// outside it is left alone, and inside it the result depends only on these
+/// pixels and the text, font, size, color and alignment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextRegion {
+    pub left: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// `None` when nothing would be drawn.
+pub fn text_region(
+    canvas_width: u32,
+    canvas_height: u32,
+    x: i32,
+    y: i32,
+    max_width: i32,
+    font_height: i32,
+    value: &str,
+) -> Option<TextRegion> {
+    if value.is_empty() || max_width <= 0 || font_height <= 0 || x >= canvas_width as i32 {
+        return None;
+    }
+    let left = x.max(0);
+    let top = y.max(0);
+    if top >= canvas_height as i32 {
+        return None;
+    }
+    let width = max_width.min(canvas_width as i32 - left);
+    // Room for descenders and for fonts whose glyphs reach below the em box.
+    let height = (font_height * 3 / 2 + 8).min(canvas_height as i32 - top);
+    (width > 0 && height > 0).then_some(TextRegion {
+        left,
+        top,
+        width,
+        height,
+    })
+}
+
 #[cfg(windows)]
 #[allow(clippy::too_many_arguments)]
 pub fn draw_text(
@@ -76,20 +131,23 @@ pub fn draw_text(
     value: &str,
     style: TextStyle,
 ) -> AppResult<()> {
-    if value.is_empty() || max_width <= 0 || font_height <= 0 || x >= canvas_width as i32 {
+    let Some(TextRegion {
+        left,
+        top,
+        width: region_width,
+        height: region_height,
+    }) = text_region(
+        canvas_width,
+        canvas_height,
+        x,
+        y,
+        max_width,
+        font_height,
+        value,
+    )
+    else {
         return Ok(());
-    }
-    let left = x.max(0);
-    let top = y.max(0);
-    if top >= canvas_height as i32 {
-        return Ok(());
-    }
-    let region_width = max_width.min(canvas_width as i32 - left);
-    // Room for descenders and for fonts whose glyphs reach below the em box.
-    let region_height = (font_height * 3 / 2 + 8).min(canvas_height as i32 - top);
-    if region_width <= 0 || region_height <= 0 {
-        return Ok(());
-    }
+    };
 
     #[repr(C)]
     struct BitmapInfoHeader {

@@ -1,10 +1,12 @@
 use super::canvas::{frame_width, percentage_pixels, Canvas};
+use super::Pass;
 use crate::data::CalendarSnapshot;
 use crate::layout::{Layout, NewsLayout, PixelRegion};
 use std::error::Error;
 
 type AppResult<T> = Result<T, Box<dyn Error>>;
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn draw_news(
     canvas: &mut Canvas,
     news_region: PixelRegion,
@@ -13,16 +15,23 @@ pub(super) fn draw_news(
     news: &NewsLayout,
     calendar: Option<&CalendarSnapshot>,
     canvas_height: i32,
+    pass: Pass,
 ) -> AppResult<()> {
-    canvas.frame(
-        news_region.x,
-        news_region.y,
-        news_region.width,
-        news_region.height,
-        frame_width(canvas_height),
-        layout.panel,
-        layout.background,
-    );
+    if pass.draws_static() {
+        canvas.frame(
+            news_region.x,
+            news_region.y,
+            news_region.width,
+            news_region.height,
+            frame_width(canvas_height),
+            layout.panel,
+            layout.background,
+        );
+    }
+    if !pass.draws_dynamic() {
+        return Ok(());
+    }
+    // The heading stays here: it changes when the data goes stale.
     let news_font = percentage_pixels(news.font_size, canvas_height);
     let weather_attribution = calendar.and_then(|snapshot| snapshot.weather_attribution.as_deref());
     let attribution_font = (news_font * 2 / 3).max(8);
