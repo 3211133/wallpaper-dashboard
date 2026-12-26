@@ -14,6 +14,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 type AppResult<T> = Result<T, Box<dyn Error>>;
 pub const MAX_DATA_BYTES: u64 = 1_048_576;
 pub const MAX_NEWS_ITEMS: usize = 20;
+/// Bound stored events independently of the number a layout displays.
+pub const MAX_EVENTS_PER_DAY: usize = 32;
 /// Three weeks on screen whether they start on Sunday or Monday: up to 27
 /// days (see `calendar::data_window`).
 pub const MAX_DAYS: usize = 27;
@@ -197,8 +199,8 @@ fn read_calendar_data(
             value => Some(normalize_display_text(bounded_text(value, "weather", 120)?)),
         };
         let raw_events = array(take(&mut object, "events")?, "events")?;
-        if raw_events.len() > 5 {
-            return Err(format!("{context}.events may contain at most 5 entries").into());
+        if raw_events.len() > MAX_EVENTS_PER_DAY {
+            return Err(format!("{context}.events may contain at most {MAX_EVENTS_PER_DAY} entries").into());
         }
         let events = raw_events
             .into_iter()

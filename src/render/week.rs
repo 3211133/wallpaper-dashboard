@@ -24,14 +24,24 @@ pub(super) fn draw_week(
 ) -> AppResult<()> {
     let week_index = usize::from(week.offset);
     let is_current_week = week_index == 0;
-    let column_gap = (week_region.width / 240).clamp(4, 12);
-    let column_width = ((week_region.width - column_gap * 6).max(7) / 7).max(1);
+    let day_count = i32::from(week.day_count);
+    if week_region.width < day_count {
+        return Err("calendar region is too narrow for its day count".into());
+    }
+    let column_gap = if day_count == 1 {
+        0
+    } else {
+        (week_region.width / 240)
+            .clamp(4, 12)
+            .min((week_region.width - day_count) / (day_count - 1))
+    };
+    let column_width = (week_region.width - column_gap * (day_count - 1)) / day_count;
     let date_font = percentage_pixels(week.date_size, canvas_height);
     let info_font = percentage_pixels(week.detail_size, canvas_height);
     let cell_y = week_region.y;
     let cell_height = week_region.height.max(1);
-    for column in 0..7 {
-        let date = dates[week_index * 7 + column];
+    for column in 0..usize::from(week.day_count) {
+        let date = dates[week_index * 7 + usize::from(week.day_offset) + column];
         let x = week_region.x + column as i32 * (column_width + column_gap);
         let day =
             calendar.and_then(|snapshot| snapshot.days.iter().find(|entry| entry.date == date));

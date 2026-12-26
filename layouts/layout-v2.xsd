@@ -266,14 +266,26 @@
         <xs:restriction base="xs:nonNegativeInteger"><xs:maxInclusive value="2"/></xs:restriction>
       </xs:simpleType>
     </xs:attribute>
+    <xs:attribute name="day-offset">
+      <xs:annotation><xs:documentation>週の先頭からの日数。0〜6、既定0。</xs:documentation></xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:nonNegativeInteger"><xs:maxInclusive value="6"/></xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="day-count">
+      <xs:annotation><xs:documentation>連続して表示する日数。1〜7、既定は週末まで。day-offsetとの合計は7以下。</xs:documentation></xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:positiveInteger"><xs:maxInclusive value="7"/></xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
     <xs:attribute name="date-size" type="fontSize" use="required"/>
     <xs:attribute name="detail-size" type="fontSize" use="required">
       <xs:annotation><xs:documentation>祝日名と予定の文字サイズ。</xs:documentation></xs:annotation>
     </xs:attribute>
     <xs:attribute name="max-events">
-      <xs:annotation><xs:documentation>1日に出す予定の上限。0〜5、既定は今週2・ほか1。入りきらない分は「ほか○件」。</xs:documentation></xs:annotation>
+      <xs:annotation><xs:documentation>1日に出す予定の上限。0〜32、既定は今週2・ほか1。入りきらない分は「ほか○件」。</xs:documentation></xs:annotation>
       <xs:simpleType>
-        <xs:restriction base="xs:nonNegativeInteger"><xs:maxInclusive value="5"/></xs:restriction>
+        <xs:restriction base="xs:nonNegativeInteger"><xs:maxInclusive value="32"/></xs:restriction>
       </xs:simpleType>
     </xs:attribute>
     <xs:attribute name="weather">

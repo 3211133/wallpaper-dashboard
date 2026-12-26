@@ -187,8 +187,9 @@ pub(super) fn print_help() {
          wallpaper-dashboard show-paths\n\
          wallpaper-dashboard compile-layout\n\
          Defaults: --config {DEFAULT_CONFIG}, --output {DEFAULT_OUTPUT}, both in the data folder\n\
-         Data folder: {HOME_VARIABLE} if set, else the current folder or the program's folder\n\
-         when it has dashboard.ini, else %LOCALAPPDATA%\\WallpaperDashboard ('show-paths' prints it).\n\
+         Data folder: {HOME_VARIABLE} if set, else the first of the current folder, the program's folder\n\
+         and %LOCALAPPDATA%\\WallpaperDashboard that has dashboard.ini, else the program's folder for an\n\
+         unpacked release, else %LOCALAPPDATA%\\WallpaperDashboard ('show-paths' prints it).\n\
          'compile-layout' compiles {DEFAULT_LAYOUT_SOURCE} into {DEFAULT_LAYOUT_IR}.\n\
          'render' writes a PNG using the compiled layout; --layout previews an uncompiled XML. 'update' changes the Windows desktop wallpaper: one image per monitor (<output>-1.png, ...) unless wallpaper_mode=single.\n\
          'install-schedule' registers periodic updates (default: every minute).\n\
