@@ -110,6 +110,8 @@ fn read_sky(value: JsonValue, context: &str) -> Result<Option<DaySky>, String> {
 
 /// Parses and validates a calendar JSON document (schema version 2).
 pub fn parse_data(input: &str) -> AppResult<CalendarSnapshot> {
+    // A file saved as UTF-8 with a BOM (PowerShell 5.1) is still JSON.
+    let input = input.trim_start_matches('\u{feff}');
     if input.len() as u64 > MAX_DATA_BYTES {
         return Err(format!("JSON input exceeds the {} byte limit", MAX_DATA_BYTES).into());
     }
@@ -363,6 +365,11 @@ mod tests {
         ))
         .unwrap();
         assert!(!data.days.is_empty());
+        let with_bom = format!(
+            "\u{feff}{}",
+            include_str!("../../examples/calendar-dashboard-data-v2.json")
+        );
+        assert_eq!(parse_data(&with_bom).unwrap().days.len(), data.days.len());
     }
 
     #[test]

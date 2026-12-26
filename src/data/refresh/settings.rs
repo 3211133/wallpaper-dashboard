@@ -47,6 +47,8 @@ pub fn read_settings(path: &Path) -> AppResult<DataSourceSettings> {
 }
 
 pub fn parse_settings(input: &str) -> AppResult<DataSourceSettings> {
+    // PowerShell 5.1 writes UTF-8 with a BOM; it is not part of the first key.
+    let input = input.trim_start_matches('\u{feff}');
     let mut values = BTreeMap::new();
     let mut calendar_urls = Vec::new();
     let mut news_feeds = Vec::new();

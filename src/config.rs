@@ -61,7 +61,8 @@ pub fn read_config(path: &Path) -> AppResult<Config> {
     let mut wallpaper_mode = WallpaperMode::PerMonitor;
     let mut holidays = Holidays::default();
 
-    for (index, raw_line) in content.lines().enumerate() {
+    // PowerShell 5.1 writes UTF-8 with a BOM; it is not part of the first key.
+    for (index, raw_line) in content.trim_start_matches('\u{feff}').lines().enumerate() {
         let line_number = index + 1;
         let line = raw_line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -176,7 +177,7 @@ mod tests {
             std::process::id(),
             lines.len()
         ));
-        fs::write(&path, format!("width=100\nheight=100\n{lines}")).unwrap();
+        fs::write(&path, format!("\u{feff}width=100\nheight=100\n{lines}")).unwrap();
         let result = read_config(&path).map_err(|error| error.to_string());
         let _ = fs::remove_file(&path);
         result
