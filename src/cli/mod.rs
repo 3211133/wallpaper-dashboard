@@ -531,6 +531,7 @@ mod tests {
                     },
                     layout,
                     layout_fingerprint,
+                    static_cache: Some(directory.join("cache")),
                 },
                 directory,
             }

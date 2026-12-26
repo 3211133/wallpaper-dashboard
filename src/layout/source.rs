@@ -494,7 +494,10 @@ fn write_node(output: &mut String, node: &Node, depth: usize) {
             if week.day_offset == 0 && week.day_count == 7 {
                 String::new()
             } else {
-                format!(" day-offset=\"{}\" day-count=\"{}\"", week.day_offset, week.day_count)
+                format!(
+                    " day-offset=\"{}\" day-count=\"{}\"",
+                    week.day_offset, week.day_count
+                )
             }
         ),
         NodeKind::Sky(sky) => format!(
@@ -1267,7 +1270,10 @@ mod tests {
         let NodeKind::Week(week) = placed[0].kind else {
             panic!("expected week");
         };
-        assert_eq!((week.day_offset, week.day_count, week.max_events), (0, 5, 12));
+        assert_eq!(
+            (week.day_offset, week.day_count, week.max_events),
+            (0, 5, 12)
+        );
         assert!(parse_source(&source.replace("day-count=\"2\"", "day-count=\"3\"")).is_err());
     }
 
