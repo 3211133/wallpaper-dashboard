@@ -12,7 +12,7 @@
 
 ## はじめに
 
-置きっぱなしにできるフォルダーへ展開します。定期タスクはこのフォルダーを指すので、登録後は移動しないでください。そのフォルダーでPowerShellを開いて次を実行します。
+置きっぱなしにできるフォルダーへ展開します。設定・取得したデータ・ログもこのフォルダーにできます。定期タスクはこのフォルダーを指すので、登録後は移動しないでください。そのフォルダーでPowerShellを開いて次を実行します。
 
 ```powershell
 .\wallpaper-dashboard.exe init
@@ -39,50 +39,6 @@ Copy-Item examples\data-sources.ini.example data-sources.ini
 ```
 
 これで壁紙は毎分、天気・ニュース・予定は毎時更新されます。スリープ中に逃した分は復帰後に補います。
-
-## 既存環境を新版へ更新する
-
-設定やレイアウトを残したまま、現在のフォルダーで実行ファイルを更新します。新しいZIPを別の場所に展開するだけでは、登録済みのタスクが旧版を実行し続けます。
-
-1. 旧版の実行フォルダーで次を実行し、バージョン、データフォルダー、定期タスクの設定（周期、引数、作業フォルダー）を控えます。独自の設定をしている場合は、再登録時にも同じ値を使います。
-
-   ~~~powershell
-   .\wallpaper-dashboard.exe --version
-   .\wallpaper-dashboard.exe show-paths
-   .\wallpaper-dashboard.exe schedule-status
-   .\wallpaper-dashboard.exe data-schedule-status
-   ~~~
-
-2. 次の2つで定期実行を解除します。実行中のタスクが終了したことを確認してから、実行フォルダーとデータフォルダーを別の安全な場所へバックアップします。非公開カレンダーURLも含まれるため、バックアップを共有しないでください。
-
-   ~~~powershell
-   .\wallpaper-dashboard.exe remove-schedule
-   .\wallpaper-dashboard.exe remove-data-schedule
-   ~~~
-
-3. Releasesから新版のZIPを取得し、別の一時フォルダーに展開します。必要に応じて後述の方法でチェックサムを確認してください。現在の実行フォルダーへ2つのexe、同梱フォント、examples、README、LICENSE、対応するXSDをコピーします。ZIP全体を無条件に上書きしないでください。ini、data、logs、編集済みのXML、確定版XMLは保持します。データフォルダーに同梱リソースのコピーがある場合はそちらが優先されるので、必要なリソースの更新先も確認します。
-
-4. 新版のリリースノートにレイアウト移行の指示があれば従います。既定レイアウトに戻したい場合のみ、新版の同梱XMLを採用します。ユーザーのXMLを保持した場合は新版でプレビューし、問題がなければ再コンパイルします。以下は既定のパスを使う場合の例です。データフォルダーが別の場合は、実際のXMLパスを指定してプレビューしてください。
-
-   ~~~powershell
-   .\wallpaper-dashboard.exe --version
-   .\wallpaper-dashboard.exe render --layout layouts/calendar-dashboard.xml --output preview.png
-   .\wallpaper-dashboard.exe compile-layout
-   ~~~
-
-5. 以前有効だったタスクを、控えた設定で再登録します。下記は初期設定と同じ場合の例です。
-
-   ~~~powershell
-   .\wallpaper-dashboard.exe refresh-data
-   .\wallpaper-dashboard.exe install-data-schedule --at 02:00 --interval-hours 1
-   .\wallpaper-dashboard.exe install-schedule --data data/calendar-dashboard-data-v2.json --interval-minutes 1
-   .\wallpaper-dashboard.exe schedule-status
-   .\wallpaper-dashboard.exe data-schedule-status
-   ~~~
-
-6. 自然周期で壁紙が更新されることと、ログに失敗がないことを確認します。
-
-失敗した場合は新版のタスクを解除し、バックアップした旧版の実行ファイル・リソース・設定・データを元の場所へ戻して、旧版のタスクを控えた設定で再登録してください。正常動作を確認するまでバックアップを残してください。
 
 ## 天気やニュースが要らないとき
 
@@ -138,6 +94,110 @@ holidays=none
 # 自分の休みを祝日と同じ赤で出す（何行でも。名前は省けます）
 holiday=2026-12-29 年末休み
 ```
+
+## 新しい版に更新する
+
+使っているフォルダーのまま、プログラムと同梱ファイルだけを入れ替えます。設定（`dashboard.ini`、`data-sources.ini` など）、取得したデータ、編集したレイアウトはそのまま残ります。新しいzipを別のフォルダーに展開して使い始めると、定期タスクは古い版を動かし続けるので、そうしないでください。
+
+以下は、使っているフォルダーでPowerShellを開いて実行します。
+
+1. 新しい版のzipを、使っているフォルダーとは別の場所（ダウンロードフォルダーなど）に展開します。展開したフォルダーの場所を `$new` に入れておきます。
+
+   ```powershell
+   $new = "$env:USERPROFILE\Downloads\wallpaper-dashboard-<版>-windows-x64"
+   ```
+
+2. 定期タスクを止めます。
+
+   ```powershell
+   .\wallpaper-dashboard.exe remove-schedule
+   ```
+
+   ```powershell
+   .\wallpaper-dashboard.exe remove-data-schedule
+   ```
+
+3. 今のフォルダーを丸ごと控えます。カレンダーの非公開URLも入るので、控えは人に渡さないでください。
+
+   ```powershell
+   Copy-Item -Recurse . ..\wallpaper-dashboard-backup
+   ```
+
+4. プログラムと同梱ファイルを入れ替えます。`layouts` の中は、書き方の定義（`layout-v2.xsd`）だけを入れ替えます。
+
+   ```powershell
+   Copy-Item "$new\*.exe", "$new\README.md", "$new\LICENSE" .
+   ```
+
+   ```powershell
+   Copy-Item "$new\fonts\*" fonts -Force
+   ```
+
+   ```powershell
+   Copy-Item "$new\examples\*" examples -Force
+   ```
+
+   ```powershell
+   Copy-Item "$new\layouts\layout-v2.xsd" layouts -Force
+   ```
+
+   レイアウトを編集していなければ、新しい版の既定のレイアウトに入れ替えても構いません。
+
+   ```powershell
+   Copy-Item "$new\layouts\calendar-dashboard.xml" layouts -Force
+   ```
+
+5. **0.3.0 以前から更新するときだけ**：0.3.0 までは、設定とデータが `%LOCALAPPDATA%\WallpaperDashboard` にできていることがありました。次で確かめます。
+
+   ```powershell
+   .\wallpaper-dashboard.exe show-paths
+   ```
+
+   1行目が `data folder: C:\Users\…\AppData\Local\WallpaperDashboard` なら、そこにある設定とデータをこのフォルダーへコピーし、古いフォルダーは名前を変えて残します。うまく動いたのを確かめてから消してください。
+
+   ```powershell
+   $old = "$env:LOCALAPPDATA\WallpaperDashboard"
+   ```
+
+   ```powershell
+   Copy-Item "$old\*.ini" . -Force
+   ```
+
+   ```powershell
+   Copy-Item -Recurse "$old\data" .
+   ```
+
+   ```powershell
+   Rename-Item $old WallpaperDashboard.old
+   ```
+
+   もう一度 `show-paths` を実行し、1行目がこのフォルダーになったことを確かめます。0.2.0 のzipにあった `docs` と `tools` のフォルダーは使わないので、消して構いません。
+
+6. レイアウトを確定し直し、画像を確かめます。
+
+   ```powershell
+   .\wallpaper-dashboard.exe compile-layout
+   ```
+
+   ```powershell
+   .\wallpaper-dashboard.exe render --data data/calendar-dashboard-data-v2.json --output preview.png
+   ```
+
+   `preview.png` を開き、編集した見た目が残っていることを確かめます。`--version` で新しい版になったことも確かめられます。
+
+7. 定期タスクを登録し直します。間隔や時刻を変えていた場合は、その値にします。
+
+   ```powershell
+   .\wallpaper-dashboard.exe install-data-schedule --at 02:00 --interval-hours 1
+   ```
+
+   ```powershell
+   .\wallpaper-dashboard.exe install-schedule --data data/calendar-dashboard-data-v2.json --interval-minutes 1
+   ```
+
+   1分ほど待ち、壁紙が変わることと、`logs/wallpaper-dashboard.jsonl` の最後に `exit_code=0` が出ることを確かめます。
+
+うまく動かないときは、2つのタスクを解除し（手順2）、このフォルダーを消して `..\wallpaper-dashboard-backup` を元の名前に戻します。手順5で設定を移していたら、`WallpaperDashboard.old` も元の名前に戻します。そのうえで古い版のフォルダーで手順7を実行すると、更新前に戻ります。
 
 ## 止める・やめる
 
