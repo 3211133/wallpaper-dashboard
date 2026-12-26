@@ -9,7 +9,11 @@
 //! 2. the current folder, when it holds `dashboard.ini` (existing setups and
 //!    the scheduled tasks, which start there);
 //! 3. the executable's folder, when it holds `dashboard.ini` (a portable copy);
-//! 4. `%LOCALAPPDATA%\WallpaperDashboard`, the per-user default.
+//! 4. `%LOCALAPPDATA%\WallpaperDashboard`, when it holds `dashboard.ini`
+//!    (setups made before step 5 existed);
+//! 5. the executable's folder, when it is an unpacked release (it has the
+//!    bundled layout), so `init` in a fresh zip folder keeps everything there;
+//! 6. `%LOCALAPPDATA%\WallpaperDashboard`, the per-user default.
 //!
 //! Paths given on the command line are taken as typed (relative to the
 //! current folder), as with any other program.
@@ -19,6 +23,8 @@ use std::sync::OnceLock;
 
 pub const HOME_VARIABLE: &str = "WALLPAPER_DASHBOARD_HOME";
 pub const MARKER_FILE: &str = "dashboard.ini";
+/// Shipped next to the executable in a release zip, but not in `target\release`.
+pub const RELEASE_FILE: &str = "layouts/calendar-dashboard.xml";
 const PER_USER_FOLDER: &str = "WallpaperDashboard";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,7 +42,11 @@ pub struct Surroundings {
     pub local_app_data: Option<PathBuf>,
 }
 
-pub fn choose_home(around: &Surroundings, has_marker: impl Fn(&Path) -> bool) -> Home {
+pub fn choose_home(
+    around: &Surroundings,
+    has_marker: impl Fn(&Path) -> bool,
+    is_release: impl Fn(&Path) -> bool,
+) -> Home {
     if let Some(dir) = around
         .variable
         .as_ref()
@@ -65,9 +75,25 @@ pub fn choose_home(around: &Surroundings, has_marker: impl Fn(&Path) -> bool) ->
             reason: "the program's folder has dashboard.ini",
         };
     }
-    match around.local_app_data.as_ref() {
+    let per_user = around
+        .local_app_data
+        .as_ref()
+        .map(|dir| dir.join(PER_USER_FOLDER));
+    if let Some(dir) = per_user.as_ref().filter(|dir| has_marker(dir)) {
+        return Home {
+            dir: dir.clone(),
+            reason: "the per-user folder has dashboard.ini",
+        };
+    }
+    if let Some(dir) = around.exe_dir.as_ref().filter(|dir| is_release(dir)) {
+        return Home {
+            dir: dir.clone(),
+            reason: "the program's folder is an unpacked release",
+        };
+    }
+    match per_user {
         Some(dir) => Home {
-            dir: dir.join(PER_USER_FOLDER),
+            dir,
             reason: "per-user default",
         },
         None => Home {
@@ -95,7 +121,11 @@ pub fn home() -> &'static Home {
             exe_dir: exe_dir(),
             local_app_data: std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
         };
-        choose_home(&around, |dir| dir.join(MARKER_FILE).is_file())
+        choose_home(
+            &around,
+            |dir| dir.join(MARKER_FILE).is_file(),
+            |dir| join(dir, RELEASE_FILE).is_file(),
+        )
     })
 }
 
@@ -143,35 +173,47 @@ mod tests {
 
     #[test]
     fn the_variable_wins_over_everything() {
-        let home = choose_home(&around(Some("D:/dash")), |_| true);
+        let home = choose_home(&around(Some("D:/dash")), |_| true, |_| true);
         assert_eq!(home.dir, Path::new("D:/dash"));
     }
 
     #[test]
     fn a_relative_variable_is_made_absolute_from_the_current_folder() {
-        let home = choose_home(&around(Some("dash")), |_| false);
+        let home = choose_home(&around(Some("dash")), |_| false, |_| true);
         assert_eq!(home.dir, Path::new("C:/work").join("dash"));
     }
 
     #[test]
     fn a_folder_with_dashboard_ini_is_used_current_first() {
         assert_eq!(
-            choose_home(&around(None), |_| true).dir,
+            choose_home(&around(None), |_| true, |_| true).dir,
             Path::new("C:/work")
         );
         assert_eq!(
-            choose_home(&around(None), |dir| dir == Path::new("C:/app")).dir,
+            choose_home(&around(None), |dir| dir == Path::new("C:/app"), |_| true).dir,
             Path::new("C:/app")
         );
     }
 
     #[test]
     fn otherwise_the_per_user_folder_and_an_empty_variable_is_ignored() {
-        let home = choose_home(&around(Some("")), |_| false);
+        let home = choose_home(&around(Some("")), |_| false, |_| false);
         assert_eq!(
             home.dir,
             Path::new("C:/Users/u/AppData/Local").join("WallpaperDashboard")
         );
         assert_eq!(home.reason, "per-user default");
+    }
+
+    #[test]
+    fn an_unpacked_release_is_used_unless_the_per_user_folder_is_set_up() {
+        let per_user = Path::new("C:/Users/u/AppData/Local").join("WallpaperDashboard");
+        let fresh = choose_home(&around(None), |_| false, |dir| dir == Path::new("C:/app"));
+        assert_eq!(fresh.dir, Path::new("C:/app"));
+        assert_eq!(fresh.reason, "the program's folder is an unpacked release");
+        let existing = choose_home(&around(None), |dir| dir == per_user, |_| true);
+        assert_eq!(existing.dir, per_user);
+        let development = choose_home(&around(None), |_| false, |_| false);
+        assert_eq!(development.dir, per_user);
     }
 }
