@@ -1,6 +1,8 @@
 //! RGB pixel buffer with rectangle, bitmap-digit and system-font text drawing.
 
-use super::text_cache::{TextCache, TextKey};
+use super::text_cache::TextCache;
+use super::vector::Layer;
+use crate::platform::system_font::TextRegion;
 pub(super) use crate::platform::system_font::{TextAlign, TextStyle};
 use std::error::Error;
 
@@ -181,13 +183,16 @@ impl Canvas {
             );
         };
         let key = TextCache::entry_key(
-            &TextKey {
+            (
+                "text",
                 value,
-                style,
+                style.face,
+                style.weight,
+                style.align as u8,
                 font_height,
                 color,
-                region,
-            },
+            ),
+            region,
             &self.pixels,
             self.width,
         );
@@ -208,6 +213,54 @@ impl Canvas {
         )?;
         cache.remember(key, region, &self.pixels, self.width);
         Ok(())
+    }
+}
+
+impl Canvas {
+    /// Paints vector icon `layers` into the `size` square at (x, y), or
+    /// copies the same icon over the same pixels from an earlier update.
+    pub(super) fn paint_icon(&mut self, x: i32, y: i32, size: i32, layers: &[Layer]) {
+        let left = x.max(0);
+        let top = y.max(0);
+        let width = (x + size).min(self.width as i32) - left;
+        let height = (y + size).min(self.height as i32) - top;
+        let paint = |canvas: &mut Canvas| {
+            super::vector::paint(
+                &mut canvas.pixels,
+                canvas.width,
+                canvas.height,
+                x,
+                y,
+                size,
+                layers,
+            )
+        };
+        if size < 4 || width <= 0 || height <= 0 || self.text_cache.is_none() {
+            return paint(self);
+        }
+        let region = TextRegion {
+            left,
+            top,
+            width,
+            height,
+        };
+        // The shapes' coordinates print exactly, so their text identifies
+        // the icon, its colors and its offset within the square.
+        let key = TextCache::entry_key(
+            ("icon", x - left, y - top, size, format!("{layers:?}")),
+            region,
+            &self.pixels,
+            self.width,
+        );
+        let width_now = self.width;
+        let cache = self.text_cache.as_mut().expect("checked above");
+        if cache.restore(key, region, &mut self.pixels, width_now) {
+            return;
+        }
+        paint(self);
+        if let Some(cache) = self.text_cache.as_mut() {
+            cache.remember(key, region, &self.pixels, width_now);
+        }
     }
 }
 

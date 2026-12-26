@@ -269,15 +269,11 @@ fn draw_weather_corner(
     if icon_x < x {
         return Ok(());
     }
-    weather_icon::draw(
-        &mut canvas.pixels,
-        canvas.width,
-        canvas.height,
+    canvas.paint_icon(
         icon_x,
         top,
         icon_size,
-        icon,
-        icon_colors,
+        &weather_icon::layers(icon, icon_colors),
     );
     // "12° / 7°" -> "12°/7°" in the bitmap digits the dates use, a size
     // smaller if it would not fit.
