@@ -10,6 +10,7 @@ mod output;
 mod sky;
 mod static_layer;
 mod system;
+mod text_cache;
 mod vector;
 pub mod weather_icon;
 mod week;
@@ -55,6 +56,11 @@ impl Pass {
 /// How the static layer was obtained, and how long each step took.
 pub struct RenderReport {
     pub static_layer: StaticLayerOutcome,
+    /// Strings copied from the text cache, and strings drawn by Windows.
+    pub text_reused: usize,
+    pub text_drawn: usize,
+    /// Why the text cache could not be saved, if it could not.
+    pub text_not_saved: Option<String>,
     pub static_elapsed: Duration,
     pub dynamic_elapsed: Duration,
     pub write_elapsed: Duration,
@@ -107,11 +113,21 @@ fn compose(input: &RenderInput, cache_dir: Option<&Path>) -> AppResult<(Canvas, 
     };
     let static_elapsed = started.elapsed();
     let started = Instant::now();
+    canvas.text_cache = cache_dir.map(|dir| {
+        text_cache::TextCache::load(text_cache::cache_path(dir), static_layer::program_key())
+    });
     draw(&mut canvas, input, Pass::Dynamic)?;
+    let (text_reused, text_drawn, text_not_saved) = match canvas.text_cache.take() {
+        Some(cache) => (cache.hits, cache.misses, cache.save().err()),
+        None => (0, 0, None),
+    };
     Ok((
         canvas,
         RenderReport {
             static_layer,
+            text_reused,
+            text_drawn,
+            text_not_saved,
             static_elapsed,
             dynamic_elapsed: started.elapsed(),
             write_elapsed: Duration::ZERO,

@@ -1,5 +1,6 @@
 //! RGB pixel buffer with rectangle, bitmap-digit and system-font text drawing.
 
+use super::text_cache::{TextCache, TextKey};
 pub(super) use crate::platform::system_font::{TextAlign, TextStyle};
 use std::error::Error;
 
@@ -11,6 +12,8 @@ pub(super) struct Canvas {
     pub(super) pixels: Vec<u8>,
     /// Typeface for `system_text` and friends (the layout's `font`).
     pub(super) text_face: &'static str,
+    /// Text drawn by earlier updates, reused where nothing changed.
+    pub(super) text_cache: Option<super::text_cache::TextCache>,
 }
 
 impl Canvas {
@@ -24,6 +27,7 @@ impl Canvas {
             height,
             pixels,
             text_face: crate::platform::system_font::BUNDLED_FACE,
+            text_cache: None,
         }
     }
 
@@ -153,6 +157,43 @@ impl Canvas {
         value: &str,
         style: TextStyle,
     ) -> AppResult<()> {
+        let region = crate::platform::system_font::text_region(
+            self.width,
+            self.height,
+            x,
+            y,
+            max_width,
+            font_height,
+            value,
+        );
+        let (Some(region), Some(cache)) = (region, self.text_cache.as_mut()) else {
+            return crate::platform::system_font::draw_text(
+                &mut self.pixels,
+                self.width,
+                self.height,
+                x,
+                y,
+                max_width,
+                font_height,
+                color,
+                value,
+                style,
+            );
+        };
+        let key = TextCache::entry_key(
+            &TextKey {
+                value,
+                style,
+                font_height,
+                color,
+                region,
+            },
+            &self.pixels,
+            self.width,
+        );
+        if cache.restore(key, region, &mut self.pixels, self.width) {
+            return Ok(());
+        }
         crate::platform::system_font::draw_text(
             &mut self.pixels,
             self.width,
@@ -164,7 +205,9 @@ impl Canvas {
             color,
             value,
             style,
-        )
+        )?;
+        cache.remember(key, region, &self.pixels, self.width);
+        Ok(())
     }
 }
 

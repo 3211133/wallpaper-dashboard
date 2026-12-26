@@ -211,3 +211,58 @@ fn an_unwritable_cache_folder_still_draws() {
     assert!(pixels == picture(&config, &layout, None, 0, None).0);
     let _ = fs::remove_file(&scratch.0);
 }
+
+fn report(
+    config: &Config,
+    layout: &Layout,
+    calendar: Option<&CalendarSnapshot>,
+    cache: Option<&Path>,
+) -> (Vec<u8>, RenderReport) {
+    let batteries: Vec<BluetoothBattery> = Vec::new();
+    let stats = stats();
+    let input = RenderInput {
+        config,
+        calendar,
+        clock: clock(0),
+        bluetooth_batteries: &batteries,
+        system_stats: &stats,
+        layout,
+    };
+    let (canvas, report) = compose(&input, cache).unwrap();
+    (canvas.pixels, report)
+}
+
+#[test]
+fn unchanged_text_is_copied_and_changed_text_is_drawn() {
+    let scratch = Scratch::new("text");
+    let layout = layout();
+    let config = config(1920, 1080);
+    let mut data = snapshot(false);
+    let (uncached, _) = report(&config, &layout, Some(&data), None);
+
+    let (first, first_report) = report(&config, &layout, Some(&data), Some(&scratch.0));
+    assert_eq!(first_report.text_reused, 0);
+    assert!(first_report.text_drawn > 20, "{}", first_report.text_drawn);
+    assert!(first_report.text_not_saved.is_none());
+    assert!(first == uncached);
+    assert!(super::text_cache::cache_path(&scratch.0).is_file());
+
+    let (second, second_report) = report(&config, &layout, Some(&data), Some(&scratch.0));
+    assert_eq!(second_report.text_drawn, 0);
+    assert_eq!(second_report.text_reused, first_report.text_drawn);
+    assert!(second == uncached);
+
+    // One new headline: only that string is drawn by Windows.
+    data.news[0] = "テスト用の新しい見出し".to_owned();
+    let (changed, changed_report) = report(&config, &layout, Some(&data), Some(&scratch.0));
+    assert_eq!(changed_report.text_drawn, 1);
+    assert!(changed == report(&config, &layout, Some(&data), None).0);
+
+    // A damaged file is ignored and written again.
+    fs::write(super::text_cache::cache_path(&scratch.0), b"WDTC broken").unwrap();
+    let (redrawn, redrawn_report) = report(&config, &layout, Some(&data), Some(&scratch.0));
+    assert_eq!(redrawn_report.text_reused, 0);
+    assert!(redrawn == changed);
+    let (_, again) = report(&config, &layout, Some(&data), Some(&scratch.0));
+    assert_eq!(again.text_drawn, 0);
+}
