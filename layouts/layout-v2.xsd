@@ -69,7 +69,10 @@
   </xs:element>
 
   <xs:complexType name="wallpaper">
-    <xs:group ref="children" maxOccurs="unbounded"/>
+    <xs:choice maxOccurs="unbounded">
+      <xs:group ref="children"/>
+      <xs:element name="define" type="define"/>
+    </xs:choice>
     <xs:attribute name="version" use="required" fixed="2"/>
     <xs:attribute name="background" type="color" use="required">
       <xs:annotation><xs:documentation>背景と、マスの中の色。</xs:documentation></xs:annotation>
@@ -159,6 +162,7 @@
       <xs:element name="week" type="week"/>
       <xs:element name="news" type="news"/>
       <xs:element name="sky" type="sky"/>
+      <xs:element name="days" type="days"/>
     </xs:choice>
   </xs:group>
 
@@ -353,6 +357,182 @@
     <xs:attribute name="moon-names" type="xs:string">
       <xs:annotation><xs:documentation>月齢の呼び名9つをカンマ区切りで、新月から順に。既定「新月,三日月,上弦の月,十三夜,満月,十六夜,寝待月,下弦の月,有明月」。</xs:documentation></xs:annotation>
     </xs:attribute>
+  </xs:complexType>
+
+  <!-- Days drawn from a cell written in the layout ======================= -->
+
+  <xs:simpleType name="colorRef">
+    <xs:annotation><xs:documentation>色。background panel accent text muted saturday holiday warning critical day-color（日曜・祝日は holiday、土曜は saturday、ほかは text）か #RRGGBB。後ろに割合を書くと背景との混色（例 accent 12%）。</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="(background|panel|accent|text|muted|saturday|holiday|warning|critical|day-color|#[0-9A-Fa-f]{6})( (100|[1-9]?[0-9])%)?"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="conditions">
+    <xs:annotation><xs:documentation>条件。today past future saturday sunday holiday weather events first-column month-start、頭に not- を付けると否定。空白で区切って複数書くと、どれか1つが成り立つとき。</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="((not-)?(today|past|future|saturday|sunday|holiday|weather|events|first-column|month-start))( (not-)?(today|past|future|saturday|sunday|holiday|weather|events|first-column|month-start))*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="align">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="start"/><xs:enumeration value="center"/><xs:enumeration value="end"/>
+      <xs:enumeration value="left"/><xs:enumeration value="right"/>
+      <xs:enumeration value="top"/><xs:enumeration value="bottom"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="cellText">
+    <xs:annotation><xs:documentation>0〜40文字。{day} {month} {weekday} {holiday} {temps}（例 9°/2°） {weather}（例 晴れ 9° / 2°）でその日の値を差し込む。</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string"><xs:maxLength value="40"/></xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="cellSize">
+    <xs:annotation><xs:documentation>大きさ。画面の高さに対する割合で0.25〜20%、小数2桁まで。</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="((1?[0-9])(\.[0-9]{1,2})?|20(\.0{1,2})?)%"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:group name="cellChildren">
+    <xs:choice>
+      <xs:element name="box" type="cell-box"/>
+      <xs:element name="row" type="cell-row"/>
+      <xs:element name="column" type="cell-column"/>
+      <xs:element name="text" type="cell-text"/>
+      <xs:element name="digits" type="cell-digits"/>
+      <xs:element name="icon" type="cell-icon"/>
+      <xs:element name="events" type="cell-events"/>
+      <xs:element name="spacer" type="cell-spacer"/>
+      <xs:element name="use" type="use"/>
+    </xs:choice>
+  </xs:group>
+
+  <xs:complexType name="define">
+    <xs:annotation><xs:documentation>要素に名前を付ける。wallpaper の直下に置き、use name="..." でその場所に写す。</xs:documentation></xs:annotation>
+    <xs:group ref="cellChildren"/>
+    <xs:attribute name="name" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="use">
+    <xs:annotation><xs:documentation>define で名前を付けた要素をここに写す。</xs:documentation></xs:annotation>
+    <xs:attribute name="name" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="days">
+    <xs:annotation><xs:documentation>1週間の日々。中に書いた1つの要素（マス）を日ごとに描く。</xs:documentation></xs:annotation>
+    <xs:group ref="cellChildren"/>
+    <xs:attribute name="weight" type="weight"/>
+    <xs:attribute name="week">
+      <xs:annotation><xs:documentation>0 今週、1 来週、2 再来週。既定0。</xs:documentation></xs:annotation>
+      <xs:simpleType><xs:restriction base="xs:nonNegativeInteger"><xs:maxInclusive value="2"/></xs:restriction></xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="day-offset">
+      <xs:annotation><xs:documentation>週の何日目から出すか。0〜6、既定0。</xs:documentation></xs:annotation>
+      <xs:simpleType><xs:restriction base="xs:nonNegativeInteger"><xs:maxInclusive value="6"/></xs:restriction></xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="day-count">
+      <xs:annotation><xs:documentation>出す日数。1〜7、既定は週末まで。day-offsetとの合計は7以下。</xs:documentation></xs:annotation>
+      <xs:simpleType><xs:restriction base="xs:positiveInteger"><xs:maxInclusive value="7"/></xs:restriction></xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="weights">
+      <xs:annotation><xs:documentation>日ごとの幅の比を、出す順に空白区切りで（例 2 2 2 2 2 1 1）。数は出す日数と同じ。省くと均等。</xs:documentation></xs:annotation>
+      <xs:simpleType><xs:list itemType="weight"/></xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="gap" type="length">
+      <xs:annotation><xs:documentation>マスどうしの間。省くと幅に応じて4〜12ピクセル。</xs:documentation></xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="cell-box">
+    <xs:annotation><xs:documentation>枠と塗り。中の要素を上から下へ並べる。先頭の when で条件ごとに色を変える。</xs:documentation></xs:annotation>
+    <xs:sequence>
+      <xs:element name="when" type="cell-when" minOccurs="0" maxOccurs="unbounded"/>
+      <xs:group ref="cellChildren" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+    <xs:attribute name="weight" type="weight"/>
+    <xs:attribute name="if" type="conditions"/>
+    <xs:attribute name="stroke" type="colorRef"><xs:annotation><xs:documentation>枠の線の色。省くと線なし。</xs:documentation></xs:annotation></xs:attribute>
+    <xs:attribute name="fill" type="colorRef"><xs:annotation><xs:documentation>塗りの色。省くと塗らない。</xs:documentation></xs:annotation></xs:attribute>
+    <xs:attribute name="border" type="length"><xs:annotation><xs:documentation>線の太さ。省くとパネルと同じ。</xs:documentation></xs:annotation></xs:attribute>
+    <xs:attribute name="padding"><xs:annotation><xs:documentation>内側の余白。割合か inner（wallpaper の inner-padding）。既定0%。</xs:documentation></xs:annotation></xs:attribute>
+    <xs:attribute name="gap" type="length"/>
+  </xs:complexType>
+
+  <xs:complexType name="cell-when">
+    <xs:annotation><xs:documentation>test の条件が成り立つ日に、箱の色を変えるか、中身を塗りの色へ fade %だけ近づける。</xs:documentation></xs:annotation>
+    <xs:attribute name="test" type="conditions" use="required"/>
+    <xs:attribute name="stroke" type="colorRef"/>
+    <xs:attribute name="fill" type="colorRef"/>
+    <xs:attribute name="fade" type="percent"/>
+  </xs:complexType>
+
+  <xs:complexType name="cell-row">
+    <xs:annotation><xs:documentation>左から右へ並べる。weight のない要素は自分の大きさ、残りを weight で分ける。</xs:documentation></xs:annotation>
+    <xs:group ref="cellChildren" maxOccurs="unbounded"/>
+    <xs:attribute name="weight" type="weight"/>
+    <xs:attribute name="if" type="conditions"/>
+    <xs:attribute name="gap" type="length"/>
+    <xs:attribute name="align" type="align"><xs:annotation><xs:documentation>縦の位置。end で下端（数字の並びをそろえる）。</xs:documentation></xs:annotation></xs:attribute>
+    <xs:attribute name="justify" type="align"><xs:annotation><xs:documentation>どれにも weight がないときの横の位置。end で右寄せ。</xs:documentation></xs:annotation></xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="cell-column">
+    <xs:annotation><xs:documentation>上から下へ並べる。</xs:documentation></xs:annotation>
+    <xs:group ref="cellChildren" maxOccurs="unbounded"/>
+    <xs:attribute name="weight" type="weight"/>
+    <xs:attribute name="if" type="conditions"/>
+    <xs:attribute name="gap" type="length"/>
+    <xs:attribute name="align" type="align"/>
+    <xs:attribute name="justify" type="align"/>
+  </xs:complexType>
+
+  <xs:complexType name="cell-text">
+    <xs:annotation><xs:documentation>文字（レイアウトの font）。空になると描かない。</xs:documentation></xs:annotation>
+    <xs:attribute name="weight" type="weight"/>
+    <xs:attribute name="if" type="conditions"/>
+    <xs:attribute name="value" type="cellText" use="required"/>
+    <xs:attribute name="size" type="cellSize" use="required"/>
+    <xs:attribute name="color" type="colorRef"><xs:annotation><xs:documentation>既定 text。</xs:documentation></xs:annotation></xs:attribute>
+    <xs:attribute name="align" type="align"/>
+  </xs:complexType>
+
+  <xs:complexType name="cell-digits">
+    <xs:annotation><xs:documentation>時計と同じドット文字（数字、: / % . - ° と d h m G T A P M）。入りきらないと小さくなる。</xs:documentation></xs:annotation>
+    <xs:attribute name="weight" type="weight"/>
+    <xs:attribute name="if" type="conditions"/>
+    <xs:attribute name="value" type="cellText" use="required"/>
+    <xs:attribute name="size" type="cellSize" use="required"><xs:annotation><xs:documentation>文字の高さ。</xs:documentation></xs:annotation></xs:attribute>
+    <xs:attribute name="color" type="colorRef"/>
+    <xs:attribute name="align" type="align"/>
+  </xs:complexType>
+
+  <xs:complexType name="cell-icon">
+    <xs:annotation><xs:documentation>天気のアイコン。value に天気の文（{weather}）。知らない天気なら描かない。</xs:documentation></xs:annotation>
+    <xs:attribute name="weight" type="weight"/>
+    <xs:attribute name="if" type="conditions"/>
+    <xs:attribute name="value" type="cellText" use="required"/>
+    <xs:attribute name="size" type="cellSize" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="cell-events">
+    <xs:annotation><xs:documentation>その日の予定を1行ずつ。入りきらない分は more の行にまとめる。</xs:documentation></xs:annotation>
+    <xs:attribute name="weight" type="weight"/>
+    <xs:attribute name="if" type="conditions"/>
+    <xs:attribute name="max" type="xs:nonNegativeInteger"><xs:annotation><xs:documentation>出す件数の上限。省くと入るだけ。</xs:documentation></xs:annotation></xs:attribute>
+    <xs:attribute name="size" type="cellSize" use="required"/>
+    <xs:attribute name="line-gap" type="length"><xs:annotation><xs:documentation>行の間。既定0.37%。</xs:documentation></xs:annotation></xs:attribute>
+    <xs:attribute name="color" type="colorRef"/>
+    <xs:attribute name="more" type="label"><xs:annotation><xs:documentation>入りきらないときの行。{n} が残りの件数。既定「ほか{n}件」。</xs:documentation></xs:annotation></xs:attribute>
+    <xs:attribute name="more-color" type="colorRef"><xs:annotation><xs:documentation>既定 muted。</xs:documentation></xs:annotation></xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="cell-spacer">
+    <xs:annotation><xs:documentation>空き。size で決まった大きさ、なければ weight の分。</xs:documentation></xs:annotation>
+    <xs:attribute name="weight" type="weight"/>
+    <xs:attribute name="if" type="conditions"/>
+    <xs:attribute name="size" type="length"/>
   </xs:complexType>
 
 </xs:schema>

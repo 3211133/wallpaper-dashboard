@@ -5,10 +5,58 @@
     <battery weight="1" font-size="2.00%" warning-at="50" critical-at="20" />
     <clock weight="1" style="pixel" date-size="2.40%" time-size="8.50%" date-format="{yyyy}/{MM}/{dd}" time-format="{HH}:{mm}" />
   </row>
-  <week weight="259" offset="0" date-size="2.00%" detail-size="1.60%" max-events="5" weather="show" weather-size="1.60%" more-text="ほか{n}件" />
+  <days weight="259" week="0">
+    <box fill="background" gap="0.37%" padding="inner" stroke="panel">
+      <when fill="accent 12%" stroke="accent" test="today" />
+      <when fade="45" test="past" />
+      <row align="end">
+        <digits color="day-color" if="first-column month-start" size="1.60%" value="{month}/" />
+        <digits color="day-color" size="2.60%" value="{day}" />
+      </row>
+      <spacer size="0.40%" />
+      <text color="holiday" if="holiday" size="1.60%" value="{holiday}" />
+      <events max="5" more="ほか{n}件" size="1.60%" weight="1" />
+      <row align="center" gap="0.80%" if="weather" justify="end">
+        <digits align="end" color="accent" size="1.95%" value="{temps}" />
+        <icon size="3.20%" value="{weather}" />
+      </row>
+    </box>
+  </days>
   <row weight="128" gap="1.00%" padding="0.00%">
-    <week weight="1" offset="1" date-size="1.60%" detail-size="1.00%" max-events="5" weather="show" weather-size="1.00%" more-text="ほか{n}件" />
-    <week weight="1" offset="2" date-size="1.60%" detail-size="1.00%" max-events="5" weather="hide" weather-size="1.00%" more-text="ほか{n}件" />
+    <days weight="1" week="1">
+      <box fill="background" gap="0.37%" padding="inner" stroke="panel 67%">
+        <when fill="accent 12%" stroke="accent" test="today" />
+        <when fade="45" test="past" />
+        <column gap="0.37%" weight="1">
+          <row align="end">
+            <digits color="day-color" if="first-column month-start" size="1.30%" value="{month}/" />
+            <digits color="day-color" size="2.30%" value="{day}" />
+          </row>
+          <spacer size="0.40%" />
+          <text color="holiday" if="holiday" size="1.00%" value="{holiday}" />
+          <events max="5" more="ほか{n}件" size="1.00%" weight="1" />
+        </column>
+        <row align="center" gap="0.50%" if="weather" justify="end">
+          <digits align="end" color="accent" size="1.30%" value="{temps}" />
+          <icon size="2.00%" value="{weather}" />
+        </row>
+      </box>
+    </days>
+    <days weight="1" week="2">
+      <box fill="background" padding="inner" stroke="panel 67%">
+        <when fill="accent 12%" stroke="accent" test="today" />
+        <when fade="45" test="past" />
+        <column gap="0.37%" weight="1">
+          <row align="end">
+            <digits color="day-color" if="first-column month-start" size="1.30%" value="{month}/" />
+            <digits color="day-color" size="2.30%" value="{day}" />
+          </row>
+          <spacer size="0.40%" />
+          <text color="holiday" if="holiday" size="1.00%" value="{holiday}" />
+          <events max="5" more="ほか{n}件" size="1.00%" weight="1" />
+        </column>
+      </box>
+    </days>
   </row>
   <spacer weight="56" />
   <row weight="348" gap="1.00%" padding="0.00%">

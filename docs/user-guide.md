@@ -65,9 +65,18 @@ news=off
 - 週の始まり（`week-start="monday"`）
 - 時計と日付の書式（`time-format="{h}:{mm} {ampm}"` で12時間表示など）
 - ニュースの件数と列数、1日に出す予定の数、天気を出す週
+- カレンダーのマスの中身：日付・祝日・予定・天気の並び、大きさ、色、今日や過去の日の見え方、曜日ごとのマスの幅
 
 ```xml
 <system weight="2" font-size="2.00%" items="cpu memory disks" drives="C" />
+```
+
+カレンダーのマスは `<days>` の中に、枠（`<box>`）・文字（`<text>`）・ドット文字（`<digits>`）・アイコン（`<icon>`）・予定（`<events>`）を並べて書きます。同梱のファイルの `large-day` などがその例です。土日のマスを平日の半分の幅にするには、`week-start="monday"` にして次のように書きます。
+
+```xml
+<days weight="259" week="0" weights="2 2 2 2 2 1 1">
+  <use name="large-day" />
+</days>
 ```
 
 確かめるには、画像だけを作って開きます。

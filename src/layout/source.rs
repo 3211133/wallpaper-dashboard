@@ -16,8 +16,10 @@ use std::path::Path;
 type AppResult<T> = Result<T, Box<dyn Error>>;
 const MAX_SOURCE_BYTES: u64 = 262_144;
 const SOURCE_VERSION: &str = "2";
-const MAX_DEPTH: usize = 8;
-const MAX_ELEMENTS: usize = 64;
+const MAX_DEPTH: usize = 16;
+const MAX_ELEMENTS: usize = 512;
+/// Elements after every <use> is replaced by its <define>.
+const MAX_EXPANDED_ELEMENTS: usize = 4_096;
 const MAX_WEIGHT: u32 = 1_000;
 const MAX_LENGTH: u32 = 2_000;
 const DEFAULT_SATURDAY: [u8; 3] = [120, 170, 245];
@@ -70,7 +72,7 @@ pub(crate) fn parse_source(source: &str) -> Result<Layout, String> {
         return Err(parser.failure("expected <wallpaper> root element"));
     }
     let mut element_count = 0;
-    let root = parse_element(&mut parser, 0, &mut element_count)?;
+    let mut root = parse_element(&mut parser, 0, &mut element_count)?;
     parser.skip_misc()?;
     if !parser.is_eof() {
         return Err(parser.failure("content after </wallpaper> is not supported"));
@@ -83,6 +85,7 @@ pub(crate) fn parse_source(source: &str) -> Result<Layout, String> {
         ));
     }
     reject_unknown_attributes(&root, allowed_attributes("wallpaper"))?;
+    expand_definitions(&mut root)?;
     let version = required(&root, "version")?;
     if version.value == "1" {
         return Err(at(
@@ -189,6 +192,72 @@ fn parse_element(
     }
 }
 
+/// Takes the `<define name="...">` children of `<wallpaper>` out and
+/// replaces every `<use name="..."/>` with a copy of the defined element.
+fn expand_definitions(root: &mut XmlElement) -> Result<(), String> {
+    let mut definitions: BTreeMap<String, XmlElement> = BTreeMap::new();
+    let mut kept = Vec::new();
+    for child in std::mem::take(&mut root.children) {
+        if child.name != "define" {
+            kept.push(child);
+            continue;
+        }
+        reject_unknown_attributes(
+            &child,
+            crate::layout::template::allowed_attributes("define"),
+        )?;
+        let name = required(&child, "name")?.value.trim().to_owned();
+        if name.is_empty() {
+            return Err(child.at("define name must not be empty"));
+        }
+        let [body] = <[XmlElement; 1]>::try_from(child.children.clone())
+            .map_err(|_| child.at("<define> must contain exactly one element"))?;
+        if definitions.insert(name.clone(), body).is_some() {
+            return Err(child.at(&format!("'{name}' is defined twice")));
+        }
+    }
+    root.children = kept;
+    let mut count = 0;
+    for child in &mut root.children {
+        expand_uses(child, &definitions, 0, &mut count)?;
+    }
+    Ok(())
+}
+
+fn expand_uses(
+    element: &mut XmlElement,
+    definitions: &BTreeMap<String, XmlElement>,
+    depth: usize,
+    count: &mut usize,
+) -> Result<(), String> {
+    *count += 1;
+    if *count > MAX_EXPANDED_ELEMENTS || depth > MAX_DEPTH * 2 {
+        return Err(element.at(&format!(
+            "with every <use> expanded the layout exceeds {MAX_EXPANDED_ELEMENTS} elements \
+             or {} levels (a definition may be using itself)",
+            MAX_DEPTH * 2
+        )));
+    }
+    if element.name == "define" {
+        return Err(element.at("<define> belongs directly inside <wallpaper>"));
+    }
+    if element.name == "use" {
+        reject_unknown_attributes(element, crate::layout::template::allowed_attributes("use"))?;
+        if !element.children.is_empty() {
+            return Err(element.at("<use> cannot contain child elements"));
+        }
+        let name = required(element, "name")?.value.trim().to_owned();
+        let body = definitions
+            .get(&name)
+            .ok_or_else(|| element.at(&format!("nothing is defined as '{name}'")))?;
+        *element = body.clone();
+    }
+    for child in &mut element.children {
+        expand_uses(child, definitions, depth + 1, count)?;
+    }
+    Ok(())
+}
+
 fn convert_children(element: &XmlElement) -> Result<Vec<Node>, String> {
     if element.children.is_empty() {
         return Err(at(
@@ -220,6 +289,7 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
             reject_unknown_attributes(element, allowed_attributes(name))?;
             NodeKind::Spacer
         }
+        "days" => NodeKind::Days(crate::layout::template::convert_days(element)?),
         "system" => {
             reject_unknown_attributes(element, allowed_attributes(name))?;
             let warning_at = integer_attribute(element, "warning-at", 1, 100)?.unwrap_or(75);
@@ -402,7 +472,7 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
             ))
         }
     };
-    if !matches!(kind, NodeKind::Stack(_)) && !element.children.is_empty() {
+    if !matches!(kind, NodeKind::Stack(_) | NodeKind::Days(_)) && !element.children.is_empty() {
         return Err(at(
             element.line,
             element.column,
@@ -466,7 +536,7 @@ fn write_node(output: &mut String, node: &Node, depth: usize) {
             format_percent(stack.gap),
             format_percent(stack.padding)
         ),
-        NodeKind::Spacer => String::new(),
+        NodeKind::Spacer | NodeKind::Days(_) => String::new(),
         NodeKind::Battery(battery) => format!(
             "font-size=\"{}\" warning-at=\"{}\" critical-at=\"{}\"",
             format_percent(battery.font_size),
@@ -552,6 +622,10 @@ fn write_node(output: &mut String, node: &Node, depth: usize) {
         ),
     };
     let separator = if attributes.is_empty() { "" } else { " " };
+    if let NodeKind::Days(days) = &node.kind {
+        write_copy(output, &days.xml, depth, Some(weight));
+        return;
+    }
     if let NodeKind::Stack(stack) = &node.kind {
         output.push_str(&format!(
             "{indent}<{name} weight=\"{weight}\"{separator}{attributes}>\n"
@@ -565,6 +639,36 @@ fn write_node(output: &mut String, node: &Node, depth: usize) {
             "{indent}<{name} weight=\"{weight}\"{separator}{attributes} />\n"
         ));
     }
+}
+
+/// Writes an element as read, attributes in name order. `weight` replaces
+/// the element's own weight attribute.
+fn write_copy(
+    output: &mut String,
+    element: &crate::layout::template::XmlCopy,
+    depth: usize,
+    weight: Option<u32>,
+) {
+    let indent = "  ".repeat(depth);
+    output.push_str(&format!("{indent}<{}", element.name));
+    if let Some(weight) = weight {
+        output.push_str(&format!(" weight=\"{weight}\""));
+    }
+    for (name, value) in &element.attributes {
+        if weight.is_some() && name == "weight" {
+            continue;
+        }
+        output.push_str(&format!(" {name}=\"{}\"", escape_attribute(value)));
+    }
+    if element.children.is_empty() {
+        output.push_str(" />\n");
+        return;
+    }
+    output.push_str(">\n");
+    for child in &element.children {
+        write_copy(output, child, depth + 1, None);
+    }
+    output.push_str(&format!("{indent}</{}>\n", element.name));
 }
 
 fn escape_attribute(value: &str) -> String {
@@ -933,6 +1037,7 @@ pub(crate) fn allowed_attributes(element: &str) -> &'static [&'static str] {
             "weather-size",
             "more-text",
         ],
+        "days" => crate::layout::template::allowed_attributes("days"),
         "news" => &[
             "weight",
             "title",
@@ -978,21 +1083,35 @@ fn at(line: usize, column: usize, message: &str) -> String {
     format!("{line}:{column}: {message}")
 }
 
-#[derive(Debug)]
-struct Attribute {
-    value: String,
+#[derive(Debug, Clone)]
+pub(crate) struct Attribute {
+    pub(crate) value: String,
     line: usize,
     column: usize,
 }
 
-#[derive(Debug)]
-struct XmlElement {
-    name: String,
-    attributes: BTreeMap<String, Attribute>,
-    children: Vec<XmlElement>,
+impl Attribute {
+    /// `message`, prefixed with where the attribute is.
+    pub(crate) fn at(&self, message: &str) -> String {
+        at(self.line, self.column, message)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct XmlElement {
+    pub(crate) name: String,
+    pub(crate) attributes: BTreeMap<String, Attribute>,
+    pub(crate) children: Vec<XmlElement>,
     line: usize,
     column: usize,
     self_closing: bool,
+}
+
+impl XmlElement {
+    /// `message`, prefixed with where the element starts.
+    pub(crate) fn at(&self, message: &str) -> String {
+        at(self.line, self.column, message)
+    }
 }
 
 struct XmlParser {
@@ -1231,6 +1350,8 @@ mod tests {
     };
 
     const BUNDLED: &str = include_str!("../../layouts/calendar-dashboard.xml");
+    /// The bundled layout as it was before <days>: three <week> elements.
+    const WEEKS_V2: &str = include_str!("testdata/weeks-v2.xml");
 
     fn week_offsets(source: &str) -> Vec<u8> {
         let layout = parse_source(source).expect("layout is valid");
@@ -1247,7 +1368,18 @@ mod tests {
 
     #[test]
     fn bundled_xml_places_all_three_weeks() {
-        assert_eq!(week_offsets(BUNDLED), vec![0, 1, 2]);
+        let layout = parse_source(BUNDLED).expect("layout is valid");
+        let weeks: Vec<u8> = layout
+            .resolve(1_920, 1_080)
+            .expect("layout fits")
+            .iter()
+            .filter_map(|item| match item.kind {
+                NodeKind::Days(days) => Some(days.week),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(weeks, vec![0, 1, 2]);
+        assert_eq!(week_offsets(WEEKS_V2), vec![0, 1, 2]);
     }
 
     #[test]
@@ -1329,7 +1461,14 @@ mod tests {
                 .skip(1)
                 .map(|attribute| attribute.split('"').next().unwrap())
                 .collect();
-            let mut accepted: Vec<&str> = super::allowed_attributes(name)
+            let allowed = match name.strip_prefix("cell-") {
+                Some(block) => crate::layout::template::allowed_attributes(block),
+                None if matches!(name, "define" | "use") => {
+                    crate::layout::template::allowed_attributes(name)
+                }
+                None => super::allowed_attributes(name),
+            };
+            let mut accepted: Vec<&str> = allowed
                 .iter()
                 .copied()
                 // The schema reference itself is XML Schema's, not ours.
@@ -1340,8 +1479,9 @@ mod tests {
             assert_eq!(declared, accepted, "<{name}> in layout-v2.xsd");
             checked += 1;
         }
-        // wallpaper, row, column, spacer and the six components.
-        assert_eq!(checked, 10);
+        // wallpaper, row, column, spacer, the six components, days, define,
+        // use and the nine building blocks of a cell (with <when>).
+        assert_eq!(checked, 22);
     }
 
     #[test]
@@ -1363,7 +1503,7 @@ mod tests {
 
     #[test]
     fn appearance_attributes_have_todays_defaults_and_round_trip() {
-        let layout = parse_source(BUNDLED).expect("bundled layout is valid");
+        let layout = parse_source(WEEKS_V2).expect("bundled layout is valid");
         assert_eq!(layout.warning, super::DEFAULT_WARNING);
         assert_eq!(layout.critical, super::DEFAULT_CRITICAL);
         assert_eq!(layout.font, "DotGothic16");
@@ -1385,7 +1525,7 @@ mod tests {
         );
         assert!(weeks.iter().all(|week| week.1 == week.2));
 
-        let custom = BUNDLED
+        let custom = WEEKS_V2
             .replacen(
                 "padding=\"3.00%\"",
                 "warning=\"#112233\" critical=\"#445566\" font=\"Meiryo\" \
@@ -1425,7 +1565,7 @@ mod tests {
                 "font must be a typeface name",
             ),
         ] {
-            let error = parse_source(&BUNDLED.replacen(from, to, 1)).expect_err(message);
+            let error = parse_source(&WEEKS_V2.replacen(from, to, 1)).expect_err(message);
             assert!(error.contains(message), "{error}");
         }
     }

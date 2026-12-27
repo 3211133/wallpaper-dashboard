@@ -5,6 +5,7 @@
 
 pub mod compiled;
 pub mod source;
+pub mod template;
 
 pub use crate::calendar::WeekStart;
 
@@ -92,6 +93,8 @@ pub enum NodeKind {
     News(NewsLayout),
     Sky(SkyLayout),
     System(SystemLayout),
+    /// Days of a week drawn from a cell written in the layout.
+    Days(template::DaysLayout),
 }
 
 /// Today's rain chance, sunrise and sunset, and the moon.
@@ -363,6 +366,7 @@ impl NodeKind {
             NodeKind::News(_) => "news",
             NodeKind::Sky(_) => "sky",
             NodeKind::System(_) => "system",
+            NodeKind::Days(_) => "days",
         }
     }
 }

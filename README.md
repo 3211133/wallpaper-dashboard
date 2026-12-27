@@ -119,10 +119,10 @@ cargo run --release --offline -- render -debug
 - `src/logging.rs` — JSONL出力、debug表示、ローテーション（複数プロセスが同時に書いても壊れないよう名前付きミューテックスで順番に書く）。
 - `src/sensors.rs` — Bluetooth電池残量とPCの状態を5分ごとに測り、間は `data/sensors-cache.txt` の値を使う。
 - `layouts/` — レイアウトXML（編集する元）、確定版、スキーマ `layout-v2.xsd`。`tools/validate-layout.ps1` でXSD検証できる。
-- `src/layout/` — レイアウトの木構造と領域計算（`mod.rs`）、XMLの解析・検証（`source.rs`）、確定版の読み書き（`compiled.rs`）。
+- `src/layout/` — レイアウトの木構造と領域計算（`mod.rs`）、XMLの解析・検証（`source.rs`）、マスの中身を組み立てる要素（`template.rs`）、確定版の読み書き（`compiled.rs`）。
 - `src/data/` — JSON v2の検証（`mod.rs`）、serde_jsonでの読み取りと検証用の補助（`json.rs`）、RSS解析（`rss.rs`）、iCal解析（`ical.rs`）。
 - `src/data/refresh/` — 天気・ニュース・カレンダーの取得：設定（`settings.rs`）、HTTPS取得（`fetch.rs`）、天気の解析（`weather.rs`）、見出しの統合（`news.rs`）、JSONの書き出し（`output.rs`）。
-- `src/render/` — 描画の入口（`mod.rs`）と部品ごとの描画：`clock.rs`、`week.rs`、`news.rs`、`battery.rs`、`weather_icon.rs`。`sky.rs`（今日の空）、`system.rs`（PCの状態）。画素バッファは `canvas.rs`、PNG/BMP出力は `output.rs`。
+- `src/render/` — 描画の入口（`mod.rs`）と部品ごとの描画：`clock.rs`、`week.rs`、`news.rs`、`battery.rs`、`weather_icon.rs`。`sky.rs`（今日の空）、`system.rs`（PCの状態）、`template.rs`（XMLで組み立てたマス）。画素バッファは `canvas.rs`、PNG/BMP出力は `output.rs`。
 - `src/platform/` — Windows API：壁紙（モニターごとの設定は `IDesktopWallpaper`）、タスクスケジューラ、Bluetooth電池残量、CPU・メモリ・ディスク、GDI文字描画。
 - `src/bin/hidden-launcher.rs` — 定期タスクが起動する小さな実行ファイル。本体を画面なしで起動し、終了コードを返す（VBScriptの代わり）。
 - `fonts/` — 日本語の文字に使うDotGothic16（OFL）。アプリ内だけで読み込む。数字は時計と同じ5×7ドットを自前で描く。
