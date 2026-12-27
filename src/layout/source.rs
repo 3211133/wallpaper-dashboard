@@ -3,8 +3,11 @@
 
 use crate::clock::LocalDateTime;
 use crate::data::{MAX_EVENTS_PER_DAY, MAX_NEWS_ITEMS};
+use crate::layout::template::{
+    self, BatterySettings, Component, Scope, SkySettings, SystemSettings,
+};
 use crate::layout::{
-    color_string, fill_template, format_percent, parse_color, parse_percent, BatteryLayout,
+    color_string, fill_template, format_percent, legacy, parse_color, parse_percent, BatteryLayout,
     ClockLayout, ClockStyle, Direction, IconColors, Layout, NewsLayout, Node, NodeKind, SkyLayout,
     Stack, SystemItem, SystemLayout, WeekLayout, WeekStart, DEFAULT_MOON_NAMES, MOON_PHASES,
 };
@@ -38,6 +41,15 @@ pub fn compile_file(source_path: &Path, output_path: &Path) -> AppResult<()> {
     layout
         .resolve(CHECK_WIDTH, CHECK_HEIGHT)
         .map_err(|message| format!("{}: {message}", source_path.display()))?;
+    // Components given by attributes only are written out in full; the
+    // result must still be within what a layout may hold.
+    parse_source(&to_xml(&layout)).map_err(|message| {
+        format!(
+            "{}: written out in full, the layout is too large ({message}); \
+             use fewer or less deeply nested components",
+            source_path.display()
+        )
+    })?;
     crate::layout::compiled::write_file(output_path, &layout)?;
     Ok(())
 }
@@ -287,9 +299,184 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
         }
         "spacer" => {
             reject_unknown_attributes(element, allowed_attributes(name))?;
+            if !element.children.is_empty() {
+                return Err(element.at("<spacer> cannot contain child elements"));
+            }
             NodeKind::Spacer
         }
-        "days" => NodeKind::Days(crate::layout::template::convert_days(element)?),
+        "days" | "week" | "clock" | "system" | "battery" | "sky" | "news" => {
+            NodeKind::Component(Box::new(convert_component(element)?))
+        }
+        _ => {
+            return Err(at(
+                element.line,
+                element.column,
+                &format!("unsupported element <{name}>"),
+            ))
+        }
+    };
+    Ok(Node {
+        weight: integer_attribute(element, "weight", 1, MAX_WEIGHT)?.unwrap_or(1),
+        kind,
+    })
+}
+
+/// A component written with its own elements, or its short form (no
+/// child elements) written out first.
+fn convert_component(element: &XmlElement) -> Result<Component, String> {
+    let name = element.name.as_str();
+    if element.children.is_empty() && name != "days" {
+        let written = short_form(element)?.written_out();
+        let mut parser = XmlParser::new(&written);
+        let mut count = 0;
+        let expanded = parse_element(&mut parser, 0, &mut count)
+            .and_then(|written| convert_component(&written))
+            .map_err(|message| {
+                element.at(&format!(
+                    "cannot write out <{name}> ({message}); please report this"
+                ))
+            })?;
+        return Ok(expanded);
+    }
+    let scope = match name {
+        "days" => Scope::Days(template::days_settings(element)?),
+        "week" => {
+            return Err(
+                element.at("<week> takes no child elements; write the cell inside <days> instead")
+            )
+        }
+        "clock" => {
+            template::check_component_attributes(element)?;
+            Scope::Clock
+        }
+        "system" => {
+            template::check_component_attributes(element)?;
+            let (warning_at, critical_at) = thresholds(element, 75, 90, true)?;
+            Scope::System(SystemSettings {
+                items: system_items(element)?,
+                drives: drives_attribute(element)?,
+                warning_at,
+                critical_at,
+                cpu_label: text_attribute(element, "cpu-label", "CPU")?,
+                memory_label: text_attribute(element, "memory-label", "メモリ")?,
+                disk_label: template_attribute(
+                    element,
+                    "disk-label",
+                    "{drive}: 空き",
+                    &[("drive", "C")],
+                )?,
+                uptime_label: text_attribute(element, "uptime-label", "起動から")?,
+                repeat: template::repeat_settings(element)?,
+            })
+        }
+        "battery" => {
+            template::check_component_attributes(element)?;
+            let (warning_at, critical_at) = thresholds(element, 50, 20, false)?;
+            Scope::Battery(BatterySettings {
+                warning_at,
+                critical_at,
+                repeat: template::repeat_settings(element)?,
+            })
+        }
+        "sky" => {
+            template::check_component_attributes(element)?;
+            Scope::Sky(SkySettings {
+                rain_highlight_at: integer_attribute(element, "rain-highlight-at", 0, 101)?
+                    .unwrap_or(50) as u8,
+                moon_names: moon_names_attribute(element)?,
+            })
+        }
+        _ => {
+            template::check_component_attributes(element)?;
+            Scope::News
+        }
+    };
+    template::convert_component(element, scope)
+}
+
+/// warning-at and critical-at: for load, critical is the higher; for
+/// charge, the lower.
+fn thresholds(
+    element: &XmlElement,
+    default_warning: u32,
+    default_critical: u32,
+    rising: bool,
+) -> Result<(u8, u8), String> {
+    let low = if rising { 1 } else { 0 };
+    let warning = integer_attribute(element, "warning-at", low, 100)?.unwrap_or(default_warning);
+    let critical = integer_attribute(element, "critical-at", low, 100)?.unwrap_or(default_critical);
+    if rising && warning > critical {
+        return Err(element.at(&format!(
+            "<{}> warning-at must not be above critical-at",
+            element.name
+        )));
+    }
+    if !rising && critical > warning {
+        return Err(element.at(&format!(
+            "<{}> critical-at must not be above warning-at",
+            element.name
+        )));
+    }
+    Ok((warning as u8, critical as u8))
+}
+
+/// A component given by attributes only, as read.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum ShortForm {
+    Battery(BatteryLayout),
+    Clock(ClockLayout),
+    News(NewsLayout),
+    Sky(SkyLayout),
+    System(SystemLayout),
+    Week(WeekLayout),
+}
+
+impl ShortForm {
+    /// The elements it stands for.
+    fn written_out(&self) -> String {
+        match self {
+            ShortForm::Battery(battery) => legacy::battery(battery),
+            ShortForm::Clock(clock) => legacy::clock(clock),
+            ShortForm::News(news) => legacy::news(news),
+            ShortForm::Sky(sky) => legacy::sky(sky),
+            ShortForm::System(system) => legacy::system(system),
+            ShortForm::Week(week) => legacy::week(week),
+        }
+    }
+}
+
+/// Every component of a layout given by attributes only, as read.
+#[cfg(test)]
+pub(crate) fn short_forms(source: &str) -> Result<Vec<ShortForm>, String> {
+    fn walk(element: &XmlElement, found: &mut Vec<ShortForm>) -> Result<(), String> {
+        let component = matches!(
+            element.name.as_str(),
+            "week" | "clock" | "system" | "battery" | "sky" | "news"
+        );
+        if component && element.children.is_empty() {
+            found.push(short_form(element)?);
+        }
+        if !component {
+            for child in &element.children {
+                walk(child, found)?;
+            }
+        }
+        Ok(())
+    }
+    let mut parser = XmlParser::new(source);
+    parser.skip_misc()?;
+    let mut count = 0;
+    let mut root = parse_element(&mut parser, 0, &mut count)?;
+    expand_definitions(&mut root)?;
+    let mut found = Vec::new();
+    walk(&root, &mut found)?;
+    Ok(found)
+}
+
+/// Reads a component given by attributes only.
+fn short_form(element: &XmlElement) -> Result<ShortForm, String> {
+    let name = element.name.as_str();
+    Ok(match name {
         "system" => {
             reject_unknown_attributes(element, allowed_attributes(name))?;
             let warning_at = integer_attribute(element, "warning-at", 1, 100)?.unwrap_or(75);
@@ -301,7 +488,7 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
                     "<system> warning-at must not be above critical-at",
                 ));
             }
-            NodeKind::System(SystemLayout {
+            ShortForm::System(SystemLayout {
                 font_size: font_attribute(element, "font-size")?,
                 warning_at: warning_at as u8,
                 critical_at: critical_at as u8,
@@ -331,7 +518,7 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
                     "sky title must contain 1 to 40 printable characters",
                 ));
             }
-            NodeKind::Sky(SkyLayout {
+            ShortForm::Sky(SkyLayout {
                 title: title.value.clone(),
                 font_size: font_attribute(element, "font-size")?,
                 rain_highlight_at: integer_attribute(element, "rain-highlight-at", 0, 101)?
@@ -353,7 +540,7 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
                     "<battery> critical-at must not be above warning-at",
                 ));
             }
-            NodeKind::Battery(BatteryLayout {
+            ShortForm::Battery(BatteryLayout {
                 font_size: font_attribute(element, "font-size")?,
                 warning_at: warning_at as u8,
                 critical_at: critical_at as u8,
@@ -392,7 +579,7 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
                 style,
                 LocalDateTime::format_time,
             )?;
-            NodeKind::Clock(ClockLayout {
+            ShortForm::Clock(ClockLayout {
                 style,
                 date_size: font_attribute(element, "date-size")?,
                 time_size: font_attribute(element, "time-size")?,
@@ -424,7 +611,7 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
                     }
                 },
             };
-            NodeKind::Week(WeekLayout {
+            ShortForm::Week(WeekLayout {
                 offset,
                 day_offset: day_offset as u8,
                 day_count: day_count as u8,
@@ -453,7 +640,7 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
                     "news title must contain 1 to 40 printable characters",
                 ));
             }
-            NodeKind::News(NewsLayout {
+            ShortForm::News(NewsLayout {
                 title: title.value.clone(),
                 font_size: font_attribute(element, "font-size")?,
                 max_items: integer_attribute(element, "max-items", 1, MAX_NEWS_ITEMS as u32)?
@@ -464,24 +651,7 @@ fn convert_node(element: &XmlElement) -> Result<Node, String> {
                 stale_text: text_attribute(element, "stale-text", "データが古い")?,
             })
         }
-        _ => {
-            return Err(at(
-                element.line,
-                element.column,
-                &format!("unsupported element <{name}>"),
-            ))
-        }
-    };
-    if !matches!(kind, NodeKind::Stack(_) | NodeKind::Days(_)) && !element.children.is_empty() {
-        return Err(at(
-            element.line,
-            element.column,
-            &format!("<{name}> cannot contain child elements"),
-        ));
-    }
-    Ok(Node {
-        weight: integer_attribute(element, "weight", 1, MAX_WEIGHT)?.unwrap_or(1),
-        kind,
+        _ => unreachable!("only components have short forms"),
     })
 }
 
@@ -528,116 +698,22 @@ pub fn to_xml(layout: &Layout) -> String {
 
 fn write_node(output: &mut String, node: &Node, depth: usize) {
     let indent = "  ".repeat(depth);
-    let name = node.kind.element_name();
     let weight = node.weight;
-    let attributes = match &node.kind {
-        NodeKind::Stack(stack) => format!(
-            "gap=\"{}\" padding=\"{}\"",
-            format_percent(stack.gap),
-            format_percent(stack.padding)
-        ),
-        NodeKind::Spacer | NodeKind::Days(_) => String::new(),
-        NodeKind::Battery(battery) => format!(
-            "font-size=\"{}\" warning-at=\"{}\" critical-at=\"{}\"",
-            format_percent(battery.font_size),
-            battery.warning_at,
-            battery.critical_at
-        ),
-        NodeKind::Clock(clock) => format!(
-            "style=\"{}\" date-size=\"{}\" time-size=\"{}\" date-format=\"{}\" time-format=\"{}\"",
-            clock.style.key(),
-            format_percent(clock.date_size),
-            format_percent(clock.time_size),
-            escape_attribute(&clock.date_format),
-            escape_attribute(&clock.time_format)
-        ),
-        NodeKind::Week(week) => format!(
-            "offset=\"{}\" date-size=\"{}\" detail-size=\"{}\" max-events=\"{}\" \
-             weather=\"{}\" weather-size=\"{}\" more-text=\"{}\"{}",
-            week.offset,
-            format_percent(week.date_size),
-            format_percent(week.detail_size),
-            week.max_events,
-            if week.show_weather { "show" } else { "hide" },
-            format_percent(week.weather_size),
-            escape_attribute(&week.more_text),
-            if week.day_offset == 0 && week.day_count == 7 {
-                String::new()
-            } else {
-                format!(
-                    " day-offset=\"{}\" day-count=\"{}\"",
-                    week.day_offset, week.day_count
-                )
+    match &node.kind {
+        NodeKind::Stack(stack) => {
+            let name = node.kind.element_name();
+            output.push_str(&format!(
+                "{indent}<{name} weight=\"{weight}\" gap=\"{}\" padding=\"{}\">\n",
+                format_percent(stack.gap),
+                format_percent(stack.padding)
+            ));
+            for child in &stack.children {
+                write_node(output, child, depth + 1);
             }
-        ),
-        NodeKind::Sky(sky) => format!(
-            "title=\"{}\" font-size=\"{}\" rain-highlight-at=\"{}\" rain-label=\"{}\" \
-             sunrise-label=\"{}\" sunset-label=\"{}\" moon-names=\"{}\"",
-            escape_attribute(&sky.title),
-            format_percent(sky.font_size),
-            sky.rain_highlight_at,
-            escape_attribute(&sky.rain_label),
-            escape_attribute(&sky.sunrise_label),
-            escape_attribute(&sky.sunset_label),
-            escape_attribute(&sky.moon_names.join(","))
-        ),
-        NodeKind::System(system) => format!(
-            "font-size=\"{}\" warning-at=\"{}\" critical-at=\"{}\" items=\"{}\"{} \
-             cpu-label=\"{}\" memory-label=\"{}\" disk-label=\"{}\" uptime-label=\"{}\"",
-            format_percent(system.font_size),
-            system.warning_at,
-            system.critical_at,
-            system
-                .items
-                .iter()
-                .map(|item| item.key())
-                .collect::<Vec<_>>()
-                .join(" "),
-            system
-                .drives
-                .as_ref()
-                .map(|drives| format!(
-                    " drives=\"{}\"",
-                    drives
-                        .iter()
-                        .map(char::to_string)
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                ))
-                .unwrap_or_default(),
-            escape_attribute(&system.cpu_label),
-            escape_attribute(&system.memory_label),
-            escape_attribute(&system.disk_label),
-            escape_attribute(&system.uptime_label)
-        ),
-        NodeKind::News(news) => format!(
-            "title=\"{}\" font-size=\"{}\" max-items=\"{}\" columns=\"{}\" \
-             empty-text=\"{}\" stale-text=\"{}\"",
-            escape_attribute(&news.title),
-            format_percent(news.font_size),
-            news.max_items,
-            news.columns,
-            escape_attribute(&news.empty_text),
-            escape_attribute(&news.stale_text)
-        ),
-    };
-    let separator = if attributes.is_empty() { "" } else { " " };
-    if let NodeKind::Days(days) = &node.kind {
-        write_copy(output, &days.xml, depth, Some(weight));
-        return;
-    }
-    if let NodeKind::Stack(stack) = &node.kind {
-        output.push_str(&format!(
-            "{indent}<{name} weight=\"{weight}\"{separator}{attributes}>\n"
-        ));
-        for child in &stack.children {
-            write_node(output, child, depth + 1);
+            output.push_str(&format!("{indent}</{name}>\n"));
         }
-        output.push_str(&format!("{indent}</{name}>\n"));
-    } else {
-        output.push_str(&format!(
-            "{indent}<{name} weight=\"{weight}\"{separator}{attributes} />\n"
-        ));
+        NodeKind::Spacer => output.push_str(&format!("{indent}<spacer weight=\"{weight}\" />\n")),
+        NodeKind::Component(component) => write_copy(output, &component.xml, depth, Some(weight)),
     }
 }
 
@@ -671,7 +747,7 @@ fn write_copy(
     output.push_str(&format!("{indent}</{}>\n", element.name));
 }
 
-fn escape_attribute(value: &str) -> String {
+pub(crate) fn escape_attribute(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for character in value.chars() {
         match character {
@@ -1037,7 +1113,6 @@ pub(crate) fn allowed_attributes(element: &str) -> &'static [&'static str] {
             "weather-size",
             "more-text",
         ],
-        "days" => crate::layout::template::allowed_attributes("days"),
         "news" => &[
             "weight",
             "title",
@@ -1353,6 +1428,10 @@ mod tests {
     /// The bundled layout as it was before <days>: three <week> elements.
     const WEEKS_V2: &str = include_str!("testdata/weeks-v2.xml");
 
+    use super::{short_forms, ShortForm};
+    use crate::layout::template::Scope;
+
+    /// The weeks the placed <days> and <week> elements show.
     fn week_offsets(source: &str) -> Vec<u8> {
         let layout = parse_source(source).expect("layout is valid");
         layout
@@ -1360,7 +1439,10 @@ mod tests {
             .expect("layout fits")
             .iter()
             .filter_map(|item| match item.kind {
-                NodeKind::Week(week) => Some(week.offset),
+                NodeKind::Component(component) => match &component.scope {
+                    Scope::Days(days) => Some(days.week),
+                    _ => None,
+                },
                 _ => None,
             })
             .collect()
@@ -1368,17 +1450,7 @@ mod tests {
 
     #[test]
     fn bundled_xml_places_all_three_weeks() {
-        let layout = parse_source(BUNDLED).expect("layout is valid");
-        let weeks: Vec<u8> = layout
-            .resolve(1_920, 1_080)
-            .expect("layout fits")
-            .iter()
-            .filter_map(|item| match item.kind {
-                NodeKind::Days(days) => Some(days.week),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(weeks, vec![0, 1, 2]);
+        assert_eq!(week_offsets(BUNDLED), vec![0, 1, 2]);
         assert_eq!(week_offsets(WEEKS_V2), vec![0, 1, 2]);
     }
 
@@ -1399,13 +1471,20 @@ mod tests {
         assert_eq!(placed.len(), 2);
         assert_eq!(placed[0].region.width, 1000);
         assert_eq!(placed[1].region.width, 200);
-        let NodeKind::Week(week) = placed[0].kind else {
+        let Some(ShortForm::Week(week)) = short_forms(source).unwrap().first().cloned() else {
             panic!("expected week");
         };
         assert_eq!(
             (week.day_offset, week.day_count, week.max_events),
             (0, 5, 12)
         );
+        let NodeKind::Component(component) = placed[1].kind else {
+            panic!("expected days");
+        };
+        let Scope::Days(days) = &component.scope else {
+            panic!("expected days");
+        };
+        assert_eq!((days.day_offset, days.day_count), (5, 2));
         assert!(parse_source(&source.replace("day-count=\"2\"", "day-count=\"3\"")).is_err());
     }
 
@@ -1466,7 +1545,15 @@ mod tests {
                 None if matches!(name, "define" | "use") => {
                     crate::layout::template::allowed_attributes(name)
                 }
-                None => super::allowed_attributes(name),
+                None => {
+                    let mut names = super::allowed_attributes(name).to_vec();
+                    for extra in crate::layout::template::component_attributes(name) {
+                        if !names.contains(extra) {
+                            names.push(extra);
+                        }
+                    }
+                    Box::leak(names.into_boxed_slice())
+                }
             };
             let mut accepted: Vec<&str> = allowed
                 .iter()
@@ -1480,8 +1567,8 @@ mod tests {
             checked += 1;
         }
         // wallpaper, row, column, spacer, the six components, days, define,
-        // use and the nine building blocks of a cell (with <when>).
-        assert_eq!(checked, 22);
+        // use and the thirteen building blocks (with <when>).
+        assert_eq!(checked, 26);
     }
 
     #[test]
@@ -1508,12 +1595,11 @@ mod tests {
         assert_eq!(layout.critical, super::DEFAULT_CRITICAL);
         assert_eq!(layout.font, "DotGothic16");
         assert_eq!(layout.inner_padding, None);
-        let weeks: Vec<(bool, u32, u32)> = layout
-            .resolve(1_920, 1_080)
+        let weeks: Vec<(bool, u32, u32)> = short_forms(WEEKS_V2)
             .unwrap()
-            .iter()
-            .filter_map(|item| match item.kind {
-                NodeKind::Week(week) => {
+            .into_iter()
+            .filter_map(|form| match form {
+                ShortForm::Week(week) => {
                     Some((week.show_weather, week.weather_size, week.detail_size))
                 }
                 _ => None,
@@ -1572,24 +1658,23 @@ mod tests {
 
     #[test]
     fn clock_style_is_thin_or_pixel() {
-        let pixel = parse_source(BUNDLED).expect("bundled layout is valid");
-        let style = |layout: &crate::layout::Layout| {
-            layout
-                .resolve(1_920, 1_080)
-                .expect("fits")
-                .iter()
-                .find_map(|item| match item.kind {
-                    NodeKind::Clock(clock) => Some(clock.style),
+        let style = |source: &str| {
+            parse_source(source).expect("valid layout");
+            short_forms(source)
+                .unwrap()
+                .into_iter()
+                .find_map(|form| match form {
+                    ShortForm::Clock(clock) => Some(clock.style),
                     _ => None,
                 })
                 .expect("clock placed")
         };
-        assert_eq!(style(&pixel), ClockStyle::Pixel);
-        let thin = parse_source(&BUNDLED.replacen("style=\"pixel\"", "style=\"thin\"", 1)).unwrap();
+        assert_eq!(style(WEEKS_V2), ClockStyle::Pixel);
+        let thin = WEEKS_V2.replacen("style=\"pixel\"", "style=\"thin\"", 1);
         assert_eq!(style(&thin), ClockStyle::Thin);
-        let default = parse_source(&BUNDLED.replacen(" style=\"pixel\"", "", 1)).unwrap();
+        let default = WEEKS_V2.replacen(" style=\"pixel\"", "", 1);
         assert_eq!(style(&default), ClockStyle::Pixel);
-        let error = parse_source(&BUNDLED.replacen("style=\"pixel\"", "style=\"bold\"", 1))
+        let error = parse_source(&WEEKS_V2.replacen("style=\"pixel\"", "style=\"bold\"", 1))
             .expect_err("unknown style");
         assert!(error.contains("style must be pixel or thin"), "{error}");
     }
@@ -1603,12 +1688,12 @@ mod tests {
 
     #[test]
     fn unsupported_elements_report_their_source_location() {
-        let line = BUNDLED
+        let line = WEEKS_V2
             .lines()
             .position(|line| line.contains("<news"))
             .expect("sample has a news element")
             + 1;
-        let source = BUNDLED.replace("<news ", "<widget ");
+        let source = WEEKS_V2.replace("<news ", "<widget ");
         let error = parse_source(&source).expect_err("unknown element must fail");
         assert!(error.contains("unsupported element <widget>"), "{error}");
         assert!(error.starts_with(&format!("{line}:")), "{error}");
@@ -1626,7 +1711,7 @@ mod tests {
             ("<row><spacer /></column>", "expected </row>"),
             (
                 "<clock date-size=\"2%\" time-size=\"8%\"><spacer /></clock>",
-                "cannot contain",
+                "written without child elements",
             ),
             ("<spacer weight=\"0\" />", "weight must be an integer"),
             ("<spacer width=\"10%\" />", "unknown attribute 'width'"),
@@ -1665,16 +1750,23 @@ mod tests {
         assert_eq!(layout.icons.sun, [255, 0, 0]);
         assert_eq!(layout.icons.moon, [0, 0, 255]);
         assert_eq!(layout.icons.cloud, IconColors::default().cloud);
-        let placed = layout.resolve(1_920, 1_080).unwrap();
-        let find = |name: &str| {
-            placed
+        let forms = short_forms(source).unwrap();
+        let find = |wanted: &str| {
+            forms
                 .iter()
-                .find(|item| item.kind.element_name() == name)
+                .find(|form| {
+                    let name = match form {
+                        ShortForm::System(_) => "system",
+                        ShortForm::Clock(_) => "clock",
+                        ShortForm::Sky(_) => "sky",
+                        _ => "",
+                    };
+                    name == wanted
+                })
                 .unwrap()
-                .kind
                 .clone()
         };
-        let NodeKind::System(system) = find("system") else {
+        let ShortForm::System(system) = find("system") else {
             unreachable!()
         };
         assert_eq!(
@@ -1683,7 +1775,7 @@ mod tests {
         );
         assert_eq!(system.drives, Some(vec!['C', 'D']));
         assert_eq!(system.memory_label, "");
-        let NodeKind::Clock(clock) = find("clock") else {
+        let ShortForm::Clock(clock) = find("clock") else {
             unreachable!()
         };
         let evening = LocalDateTime {
@@ -1698,7 +1790,7 @@ mod tests {
             "2026年12月21日(月)"
         );
         assert_eq!(evening.format_time(&clock.time_format).unwrap(), "8:05 PM");
-        let NodeKind::Sky(sky) = find("sky") else {
+        let ShortForm::Sky(sky) = find("sky") else {
             unreachable!()
         };
         assert_eq!(sky.moon_names[8], "i");
@@ -1707,12 +1799,12 @@ mod tests {
 
     #[test]
     fn todays_words_are_the_defaults() {
-        let layout = parse_source(BUNDLED).expect("bundled layout is valid");
+        let layout = parse_source(WEEKS_V2).expect("bundled layout is valid");
         assert_eq!(layout.week_start, WeekStart::Sunday);
         assert_eq!(layout.icons, IconColors::default());
-        for item in layout.resolve(1_920, 1_080).unwrap() {
-            match item.kind {
-                NodeKind::System(system) => {
+        for form in short_forms(WEEKS_V2).unwrap() {
+            match form {
+                ShortForm::System(system) => {
                     assert_eq!(system.items, SystemItem::ALL.to_vec());
                     assert_eq!(system.drives, None);
                     assert_eq!(
@@ -1720,26 +1812,67 @@ mod tests {
                         ("CPU", "{drive}: 空き")
                     );
                 }
-                NodeKind::Clock(clock) => {
+                ShortForm::Clock(clock) => {
                     assert_eq!(
                         (clock.date_format.as_str(), clock.time_format.as_str()),
                         ("{yyyy}/{MM}/{dd}", "{HH}:{mm}")
                     );
                 }
-                NodeKind::Week(week) => assert_eq!(week.more_text, "ほか{n}件"),
-                NodeKind::News(news) => {
+                ShortForm::Week(week) => assert_eq!(week.more_text, "ほか{n}件"),
+                ShortForm::News(news) => {
                     assert_eq!(
                         (news.empty_text.as_str(), news.stale_text.as_str()),
                         ("ニュースなし", "データが古い")
                     );
                 }
-                NodeKind::Sky(sky) => {
+                ShortForm::Sky(sky) => {
                     assert_eq!(sky.rain_label, "降水確率");
                     assert_eq!(sky.moon_names, DEFAULT_MOON_NAMES.map(str::to_owned));
                 }
                 _ => {}
             }
         }
+    }
+
+    #[test]
+    fn short_form_words_are_shown_as_written() {
+        let title = "見出し{n}と}{attribution}あいうえおかきくけこさしすせそ";
+        let source = format!(
+            r##"<wallpaper version="2" background="#111111" panel="#222222" accent="#333333" text="#444444" muted="#555555">
+              <news title="{title}" font-size="1%" max-items="5" />
+              <sky title="空{{" rain-label="{{rain}}" font-size="1%" />
+              <system font-size="9%" />
+            </wallpaper>"##
+        );
+        let layout = parse_source(&source).expect("braces and long titles are words");
+        let xml = to_xml(&layout);
+        assert!(xml.contains("見出し{{n}}と}}{{attribution}}"), "{xml}");
+        assert!(xml.contains(r#"value="{{rain}}""#), "{xml}");
+        // 9% text: items wider than 20% of the height.
+        assert!(xml.contains(r#"item-width="49.95%""#), "{xml}");
+        assert_eq!(parse_source(&xml).unwrap(), layout);
+    }
+
+    #[test]
+    fn a_layout_too_large_when_written_out_is_not_compiled() {
+        let weeks = r#"<week offset="0" date-size="1%" detail-size="1%" />"#.repeat(40);
+        let source = format!(
+            r##"<wallpaper version="2" background="#111111" panel="#222222" accent="#333333" text="#444444" muted="#555555"><row>{weeks}</row></wallpaper>"##
+        );
+        let dir = std::env::temp_dir().join(format!(
+            "wallpaper-dashboard-compile-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let input = dir.join("layout.xml");
+        let output = dir.join("layout.compiled.xml");
+        std::fs::write(&input, &source).unwrap();
+        let error = super::compile_file(&input, &output)
+            .expect_err("too large")
+            .to_string();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(error.contains("written out in full"), "{error}");
+        assert!(!output.exists());
     }
 
     #[test]

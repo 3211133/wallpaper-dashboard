@@ -59,25 +59,34 @@ news=off
 
 `layouts/calendar-dashboard.xml` を編集します。書き方はファイル冒頭のコメントに、使える属性と既定値はすべて `layouts/layout-v2.xsd` にあります（XSDに対応したエディターなら補完も効きます）。変えられるのは、たとえば次のものです。
 
-- 欄の並び、大きさの比率、余白、文字の大きさと書体、色（天気のアイコンと月の色も）
+- 欄の並び、大きさの比率、余白、色（天気のアイコンと月の色も）
+- 各欄の中身：時計、PCの状態、電池、カレンダーのマス、ニュース、今日の空の、それぞれ何をどこにどの大きさ・書体・色で出すか
 - 画面の文字：見出し、「CPU」「降水確率」「ニュースなし」「ほか○件」、月の呼び名など
-- PCの状態に出す項目と順番（`items`）、出すドライブ（`drives`）
-- 週の始まり（`week-start="monday"`）
-- 時計と日付の書式（`time-format="{h}:{mm} {ampm}"` で12時間表示など）
-- ニュースの件数と列数、1日に出す予定の数、天気を出す週
-- カレンダーのマスの中身：日付・祝日・予定・天気の並び、大きさ、色、今日や過去の日の見え方、曜日ごとのマスの幅
+- PCの状態に出す項目と順番（`items`）、出すドライブ（`drives`）、色が変わる使用率（`warning-at` `critical-at`）
+- 週の始まり（`week-start="monday"`）、曜日ごとのマスの幅
+
+各欄は中に要素を並べて組み立てます。使える要素は、枠（`<box>`）、横・縦の並び（`<row>` `<column>`）、文字（`<text>`、`font` で書体も）、ドット文字（`<digits>`）、アイコン（`<icon>`）、ゲージ（`<bar>`）、区切り線（`<line>`）、月（`<moon>`）、予定（`<events>`）、ニュースの見出し（`<headlines>`）、空き（`<spacer>`）です。`{HH}:{mm}` や `{value}` のように書いたところに、その欄の値が入ります。たとえば時計を12時間表示の細い書体にするには、次のように書きます。
 
 ```xml
-<system weight="2" font-size="2.00%" items="cpu memory disks" drives="C" />
+<clock weight="1">
+  <box padding="inner">
+    <text value="{M}月{d}日({ddd})" size="2.60%" color="muted" align="end" font="Yu Gothic UI" font-weight="300" />
+    <text value="{ampm} {h}:{mm}" size="9.50%" align="end" font="Segoe UI Light" font-weight="300" />
+  </box>
+</clock>
 ```
 
-カレンダーのマスは `<days>` の中に、枠（`<box>`）・文字（`<text>`）・ドット文字（`<digits>`）・アイコン（`<icon>`）・予定（`<events>`）を並べて書きます。同梱のファイルの `large-day` などがその例です。土日のマスを平日の半分の幅にするには、`week-start="monday"` にして次のように書きます。
+PCの状態は項目ごとに、電池は機器ごとに、カレンダーは日ごとに、中の要素を1つずつ描きます。土日のマスを平日の半分の幅にするには、`week-start="monday"` にして次のように書きます。
 
 ```xml
 <days weight="259" week="0" weights="2 2 2 2 2 1 1">
   <use name="large-day" />
 </days>
 ```
+
+`<define name="...">` で名前を付けた要素は、`<use name="..."/>` で何度でも使えます。どの欄で何の値と条件が使えるかは、ファイル冒頭のコメントと `layout-v2.xsd` にあります。
+
+中身を書かずに `<clock date-size="2.40%" time-size="8.50%" />` のように属性だけで書いた欄も、そのまま使えます。
 
 確かめるには、画像だけを作って開きます。
 

@@ -4,6 +4,7 @@
 //! canvas height, so spacing stays visually uniform in both directions.
 
 pub mod compiled;
+mod legacy;
 pub mod source;
 pub mod template;
 
@@ -87,14 +88,8 @@ pub struct Node {
 pub enum NodeKind {
     Stack(Stack),
     Spacer,
-    Battery(BatteryLayout),
-    Clock(ClockLayout),
-    Week(WeekLayout),
-    News(NewsLayout),
-    Sky(SkyLayout),
-    System(SystemLayout),
-    /// Days of a week drawn from a cell written in the layout.
-    Days(template::DaysLayout),
+    /// A component and what is drawn inside it.
+    Component(Box<template::Component>),
 }
 
 /// Today's rain chance, sunrise and sunset, and the moon.
@@ -198,15 +193,6 @@ pub enum ClockStyle {
     Pixel,
     /// Thin, smooth system-font digits.
     Thin,
-}
-
-impl ClockStyle {
-    pub fn key(self) -> &'static str {
-        match self {
-            ClockStyle::Pixel => "pixel",
-            ClockStyle::Thin => "thin",
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -353,32 +339,33 @@ fn place<'a>(
 }
 
 impl NodeKind {
-    pub fn element_name(&self) -> &'static str {
+    pub fn element_name(&self) -> &str {
         match self {
             NodeKind::Stack(stack) => match stack.direction {
                 Direction::Row => "row",
                 Direction::Column => "column",
             },
             NodeKind::Spacer => "spacer",
-            NodeKind::Battery(_) => "battery",
-            NodeKind::Clock(_) => "clock",
-            NodeKind::Week(_) => "week",
-            NodeKind::News(_) => "news",
-            NodeKind::Sky(_) => "sky",
-            NodeKind::System(_) => "system",
-            NodeKind::Days(_) => "days",
+            NodeKind::Component(component) => &component.xml.name,
         }
     }
 }
 
-/// Fills `{name}` placeholders in a text from the layout. A name not in
-/// `values` is an error, so a typo is caught when the layout is read.
 pub fn fill_template(template: &str, values: &[(&str, &str)]) -> Result<String, String> {
     let mut output = String::with_capacity(template.len());
     let mut rest = template;
-    while let Some(start) = rest.find('{') {
-        output.push_str(&rest[..start]);
-        let after = &rest[start + 1..];
+    while let Some(index) = rest.find(['{', '}']) {
+        output.push_str(&rest[..index]);
+        let after = &rest[index + 1..];
+        // "{{" and "}}" stand for the braces themselves.
+        if rest[index..].starts_with("{{") || rest[index..].starts_with("}}") {
+            output.push_str(&rest[index..index + 1]);
+            rest = &after[1..];
+            continue;
+        }
+        if rest[index..].starts_with('}') {
+            return Err(format!("'{template}' has a '}}' without '{{'"));
+        }
         let end = after
             .find('}')
             .ok_or_else(|| format!("'{template}' has a '{{' without '}}'"))?;
@@ -397,9 +384,6 @@ pub fn fill_template(template: &str, values: &[(&str, &str)]) -> Result<String, 
             })?;
         output.push_str(value);
         rest = &after[end + 1..];
-    }
-    if rest.contains('}') {
-        return Err(format!("'{template}' has a '}}' without '{{'"));
     }
     output.push_str(rest);
     Ok(output)
@@ -484,21 +468,26 @@ fn hex_pair(high: u8, low: u8) -> Option<u8> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn doubled_braces_are_braces() {
+        assert_eq!(
+            fill_template("{{n}} {n}}}", &[("n", "3")]).unwrap(),
+            "{n} 3}"
+        );
+        assert!(fill_template("a}", &[]).is_err());
+        assert!(fill_template("{a", &[]).is_err());
+    }
+
     fn leaf(weight: u32, offset: u8) -> Node {
-        Node {
-            weight,
-            kind: NodeKind::Week(WeekLayout {
-                offset,
-                day_offset: 0,
-                day_count: 7,
-                date_size: 150,
-                detail_size: 100,
-                max_events: 1,
-                show_weather: offset < 2,
-                weather_size: 100,
-                more_text: "ほか{n}件".to_owned(),
-            }),
-        }
+        let source = format!(
+            r##"<wallpaper version="2" background="#000000" panel="#000000" accent="#000000"
+                text="#000000" muted="#000000"><week offset="{offset}" date-size="1.5%"
+                detail-size="1%" /></wallpaper>"##
+        );
+        let mut root = source::parse_source(&source).expect("valid week").root;
+        let mut node = root.children.remove(0);
+        node.weight = weight;
+        node
     }
 
     fn layout(root: Stack) -> Layout {
