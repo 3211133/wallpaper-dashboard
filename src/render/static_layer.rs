@@ -113,13 +113,20 @@ fn save(dir: &Path, path: &Path, key: u64, canvas: &Canvas) -> AppResult<()> {
 /// same from one build of the program to the next.
 pub(super) fn cache_key(config: &Config, layout: &Layout) -> u64 {
     let mut key = Fnv::new();
+    key.write(&program_key().to_le_bytes());
+    key.write(&config.width.to_le_bytes());
+    key.write(&config.height.to_le_bytes());
+    key.write(crate::layout::source::to_xml(layout).as_bytes());
+    key.finish()
+}
+
+/// The program and the bundled font: what every cached drawing depends on.
+pub(super) fn program_key() -> u64 {
+    let mut key = Fnv::new();
     key.write(env!("CARGO_PKG_VERSION").as_bytes());
     // Any rebuild of the program may draw differently, even at the same
     // version number.
     key.write(file_stamp(std::env::current_exe().ok().as_deref()).as_bytes());
-    key.write(&config.width.to_le_bytes());
-    key.write(&config.height.to_le_bytes());
-    key.write(crate::layout::source::to_xml(layout).as_bytes());
     let font = crate::paths::resource(crate::platform::system_font::BUNDLED_FONT_FILE);
     key.write(file_stamp(Some(&font)).as_bytes());
     key.finish()

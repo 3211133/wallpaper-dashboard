@@ -152,14 +152,22 @@ pub(super) fn render_loaded_inputs(
             &format!("the static layer is drawn again next time: {reason}"),
         )?;
     }
+    if let Some(reason) = &report.text_not_saved {
+        logger.info(
+            "render.text_cache.not_saved",
+            &format!("text is drawn again next time: {reason}"),
+        )?;
+    }
     logger.debug(
         "render.completed",
         &format!(
-            "elapsed_ms={} static_ms={} dynamic_ms={} write_ms={} static_layer={static_layer} width={} height={}",
+            "elapsed_ms={} static_ms={} dynamic_ms={} write_ms={} static_layer={static_layer} text_reused={} text_drawn={} width={} height={}",
             started.elapsed().as_millis(),
             report.static_elapsed.as_millis(),
             report.dynamic_elapsed.as_millis(),
             report.write_elapsed.as_millis(),
+            report.text_reused,
+            report.text_drawn,
             inputs.config.width,
             inputs.config.height
         ),

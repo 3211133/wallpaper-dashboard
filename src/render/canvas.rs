@@ -1,5 +1,6 @@
 //! RGB pixel buffer with rectangle, bitmap-digit and system-font text drawing.
 
+use super::text_cache::{TextCache, TextKey};
 pub(super) use crate::platform::system_font::{TextAlign, TextStyle};
 use std::error::Error;
 
@@ -11,6 +12,8 @@ pub(super) struct Canvas {
     pub(super) pixels: Vec<u8>,
     /// Typeface for `system_text` and friends (the layout's `font`).
     pub(super) text_face: &'static str,
+    /// Text drawn by earlier updates, reused where nothing changed.
+    pub(super) text_cache: Option<super::text_cache::TextCache>,
     /// Where the drawing is: (component, part), e.g. a week's day column.
     pub(super) order: (usize, usize),
     /// Only note the frames; paint nothing (see `recorded_frames`).
@@ -65,6 +68,7 @@ impl Canvas {
             height,
             pixels,
             text_face: crate::platform::system_font::BUNDLED_FACE,
+            text_cache: None,
             order: (0, 0),
             record_only: false,
             recorded: Vec::new(),
@@ -270,7 +274,7 @@ impl Canvas {
         if self.record_only {
             return Ok(());
         }
-        if let Some(region) = crate::platform::system_font::text_region(
+        let region = crate::platform::system_font::text_region(
             self.width,
             self.height,
             x,
@@ -278,8 +282,37 @@ impl Canvas {
             max_width,
             font_height,
             value,
-        ) {
+        );
+        if let Some(region) = region {
             self.touch(region.left, region.top, region.width, region.height);
+        }
+        let (Some(region), Some(cache)) = (region, self.text_cache.as_mut()) else {
+            return crate::platform::system_font::draw_text(
+                &mut self.pixels,
+                self.width,
+                self.height,
+                x,
+                y,
+                max_width,
+                font_height,
+                color,
+                value,
+                style,
+            );
+        };
+        let key = TextCache::entry_key(
+            &TextKey {
+                value,
+                style,
+                font_height,
+                color,
+                region,
+            },
+            &self.pixels,
+            self.width,
+        );
+        if cache.restore(key, region, &mut self.pixels, self.width) {
+            return Ok(());
         }
         crate::platform::system_font::draw_text(
             &mut self.pixels,
@@ -292,7 +325,9 @@ impl Canvas {
             color,
             value,
             style,
-        )
+        )?;
+        cache.remember(key, region, &self.pixels, self.width);
+        Ok(())
     }
 }
 
