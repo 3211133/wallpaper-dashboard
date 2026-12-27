@@ -183,7 +183,7 @@ mod tests {
         let (layout, _) = compiled::read_file(Path::new("layouts/calendar-dashboard.compiled.xml"))
             .expect("read compiled layout");
         let batteries = fixture_batteries();
-        let stats = crate::platform::system_stats::read_system_stats();
+        let stats = crate::platform::system_stats::read_system_stats(None).0;
         let input = RenderInput {
             config: &config,
             calendar: None,

@@ -1,20 +1,25 @@
 //! Bluetooth battery levels and PC load, measured at most every few minutes.
 //!
-//! Measuring takes most of an update's time (a 0.25 s CPU sample and the
-//! Bluetooth device query), while the clock still needs a redraw every
-//! minute. So the last measurement is kept in a small text file and reused
-//! until it is older than `MAX_AGE_SECONDS`. Uptime is stored as the boot
-//! time, so it keeps advancing between measurements.
+//! Measuring takes time (the Bluetooth device query), while the clock still
+//! needs a redraw every minute. So the last measurement is kept in a small
+//! text file and reused until it is older than `MAX_AGE_SECONDS`. Uptime is
+//! stored as the boot time, so it keeps advancing between measurements.
+//! The file also keeps Windows' CPU time counters: the next measurement
+//! compares against them, so the CPU load is the average over those few
+//! minutes and nobody waits for a sample.
 
 use crate::devices::{DeviceKind, DeviceRule};
 use crate::platform::bluetooth_battery::{read_connected_batteries, BluetoothBattery};
-use crate::platform::system_stats::{read_system_stats, DiskSpace, SystemStats};
+use crate::platform::system_stats::{read_system_stats, CpuTimes, DiskSpace, SystemStats};
 use std::fs;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const DEFAULT_CACHE_FILE: &str = "data/sensors-cache.txt";
 pub const MAX_AGE_SECONDS: u64 = 300;
+/// Counters older than this are not compared against: after hours without
+/// updates (logged off, asleep) the average would hide the current load.
+const MAX_CPU_GAP_SECONDS: u64 = 3 * MAX_AGE_SECONDS;
 const FORMAT: &str = "sensors-v1";
 
 pub struct Sensors {
@@ -28,22 +33,27 @@ pub struct Sensors {
 /// (which is then saved; a failed save only means measuring again next time).
 pub fn read_sensors(rules: &[DeviceRule], cache_path: &Path) -> Sensors {
     let now = unix_now();
-    if let Some((measured_at, batteries, mut stats, boot)) = fs::read_to_string(cache_path)
+    let cached = fs::read_to_string(cache_path)
         .ok()
-        .and_then(|text| parse_cache(&text))
-    {
-        if measured_at <= now && now - measured_at < MAX_AGE_SECONDS {
-            stats.uptime_seconds = now.saturating_sub(boot);
+        .and_then(|text| parse_cache(&text));
+    let mut previous_cpu = None;
+    if let Some(cached) = cached {
+        if cached.measured_at <= now && now - cached.measured_at < MAX_AGE_SECONDS {
+            let mut stats = cached.stats;
+            stats.uptime_seconds = now.saturating_sub(cached.boot);
             return Sensors {
-                batteries,
+                batteries: cached.batteries,
                 stats,
                 measured: false,
             };
         }
+        if cached.measured_at <= now && now - cached.measured_at <= MAX_CPU_GAP_SECONDS {
+            previous_cpu = cached.cpu_times;
+        }
     }
     let batteries = read_connected_batteries(rules);
-    let stats = read_system_stats();
-    let text = format_cache(now, &batteries, &stats);
+    let (stats, cpu_times) = read_system_stats(previous_cpu);
+    let text = format_cache(now, &batteries, &stats, cpu_times);
     if let Some(parent) = cache_path
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
@@ -65,13 +75,21 @@ fn unix_now() -> u64 {
         .as_secs()
 }
 
-fn format_cache(now: u64, batteries: &[BluetoothBattery], stats: &SystemStats) -> String {
+fn format_cache(
+    now: u64,
+    batteries: &[BluetoothBattery],
+    stats: &SystemStats,
+    cpu_times: Option<CpuTimes>,
+) -> String {
     let mut text = format!(
         "{FORMAT}\nmeasured {now}\ncpu {}\nmemory {}\nboot {}\n",
         stats.cpu_percent,
         stats.memory_percent,
         now.saturating_sub(stats.uptime_seconds)
     );
+    if let Some(times) = cpu_times {
+        text += &format!("cpu-times {} {} {}\n", times.idle, times.total, times.boot);
+    }
     for disk in &stats.disks {
         text += &format!(
             "disk {} {} {}\n",
@@ -100,14 +118,23 @@ fn format_cache(now: u64, batteries: &[BluetoothBattery], stats: &SystemStats) -
     text
 }
 
-/// (measured at, batteries, stats without uptime, boot time). Anything
-/// unexpected makes the whole cache invalid, so it is measured again.
-fn parse_cache(text: &str) -> Option<(u64, Vec<BluetoothBattery>, SystemStats, u64)> {
+struct Cached {
+    measured_at: u64,
+    batteries: Vec<BluetoothBattery>,
+    /// Without uptime: that comes from `boot`.
+    stats: SystemStats,
+    boot: u64,
+    cpu_times: Option<CpuTimes>,
+}
+
+/// Anything unexpected makes the whole cache invalid, so it is measured
+/// again.
+fn parse_cache(text: &str) -> Option<Cached> {
     let mut lines = text.lines();
     if lines.next()? != FORMAT {
         return None;
     }
-    let (mut measured, mut boot) = (None, None);
+    let (mut measured, mut boot, mut cpu_times) = (None, None, None);
     let mut stats = SystemStats::default();
     let mut batteries = Vec::new();
     for line in lines {
@@ -117,6 +144,14 @@ fn parse_cache(text: &str) -> Option<(u64, Vec<BluetoothBattery>, SystemStats, u
             "boot" => boot = Some(rest.parse().ok()?),
             "cpu" => stats.cpu_percent = rest.parse().ok().filter(|value| *value <= 100)?,
             "memory" => stats.memory_percent = rest.parse().ok().filter(|value| *value <= 100)?,
+            "cpu-times" => {
+                let mut parts = rest.split(' ');
+                cpu_times = Some(CpuTimes {
+                    idle: parts.next()?.parse().ok()?,
+                    total: parts.next()?.parse().ok()?,
+                    boot: parts.next()?.parse().ok()?,
+                });
+            }
             "disk" => {
                 let mut parts = rest.split(' ');
                 let letter = parts.next()?.chars().next()?;
@@ -141,7 +176,13 @@ fn parse_cache(text: &str) -> Option<(u64, Vec<BluetoothBattery>, SystemStats, u
             _ => return None,
         }
     }
-    Some((measured?, batteries, stats, boot?))
+    Some(Cached {
+        measured_at: measured?,
+        batteries,
+        stats,
+        boot: boot?,
+        cpu_times,
+    })
 }
 
 #[cfg(test)]
@@ -149,6 +190,7 @@ mod tests {
     use super::{format_cache, parse_cache};
     use crate::devices::DeviceKind;
     use crate::platform::bluetooth_battery::BluetoothBattery;
+    use crate::platform::system_stats::{cpu_percent_between, CpuTimes};
     use crate::platform::system_stats::{DiskSpace, SystemStats};
 
     #[test]
@@ -168,15 +210,58 @@ mod tests {
             }],
             uptime_seconds: 3_600,
         };
-        let text = format_cache(10_000, &batteries, &stats);
-        let (measured, parsed_batteries, parsed_stats, boot) = parse_cache(&text).unwrap();
-        assert_eq!(measured, 10_000);
-        assert_eq!(boot, 6_400);
-        assert_eq!(parsed_batteries, batteries);
-        assert_eq!(parsed_stats.disks, stats.disks);
-        assert_eq!(parsed_stats.cpu_percent, 15);
+        let times = CpuTimes {
+            idle: 7_000,
+            total: 9_000,
+            boot: 6_400,
+        };
+        let text = format_cache(10_000, &batteries, &stats, Some(times));
+        let parsed = parse_cache(&text).unwrap();
+        assert_eq!(parsed.measured_at, 10_000);
+        assert_eq!(parsed.boot, 6_400);
+        assert_eq!(parsed.batteries, batteries);
+        assert_eq!(parsed.stats.disks, stats.disks);
+        assert_eq!(parsed.stats.cpu_percent, 15);
+        assert_eq!(parsed.cpu_times, Some(times));
+        // A file written before the counters were kept is still read.
+        let old = format_cache(10_000, &batteries, &stats, None);
+        assert_eq!(parse_cache(&old).unwrap().cpu_times, None);
+        assert!(parse_cache(&text.replace("cpu-times 7000", "cpu-times x")).is_none());
         assert!(parse_cache("sensors-v0\nmeasured 1\nboot 0\n").is_none());
         assert!(parse_cache(&text.replace("cpu 15", "cpu 150")).is_none());
         assert!(parse_cache(&text.replace("headphones", "toaster")).is_none());
+    }
+
+    #[test]
+    fn cpu_load_comes_from_the_previous_counters() {
+        let before = CpuTimes {
+            idle: 1_000,
+            total: 2_000,
+            boot: 500,
+        };
+        // 1000 units passed, 250 of them idle: 75% busy.
+        let after = CpuTimes {
+            idle: 1_250,
+            total: 3_000,
+            boot: 501,
+        };
+        assert_eq!(cpu_percent_between(before, after), Some(75));
+        // Another boot, or no time passed: sample instead.
+        assert_eq!(
+            cpu_percent_between(
+                before,
+                CpuTimes {
+                    boot: 9_000,
+                    ..after
+                }
+            ),
+            None
+        );
+        assert_eq!(cpu_percent_between(before, before), None);
+        // Counters that went backwards.
+        assert_eq!(
+            cpu_percent_between(before, CpuTimes { idle: 900, ..after }),
+            None
+        );
     }
 }
