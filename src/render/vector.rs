@@ -83,6 +83,7 @@ impl Shape {
 }
 
 /// Shapes painted together in one color; overlaps do not darken.
+#[derive(Debug)]
 pub(super) struct Layer {
     pub(super) color: [u8; 3],
     pub(super) shapes: Vec<Shape>,

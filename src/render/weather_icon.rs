@@ -38,7 +38,7 @@ pub fn icon_for_weather(text: &str) -> Option<WeatherIcon> {
         .map(|(_, icon)| *icon)
 }
 
-use super::vector::{paint, Layer, Shape};
+use super::vector::{Layer, Shape};
 
 /// Cloud outline in unit space, moved by (dx, dy) and scaled by `scale`.
 fn cloud(dx: f32, dy: f32, scale: f32) -> Vec<Shape> {
@@ -109,7 +109,7 @@ fn drops(positions: &[(f32, f32)], length: f32, width: f32, colors: &IconColors)
     }
 }
 
-fn layers(icon: WeatherIcon, colors: &IconColors) -> Vec<Layer> {
+pub(super) fn layers(icon: WeatherIcon, colors: &IconColors) -> Vec<Layer> {
     let high_cloud = || cloud(0.0, -0.12, 1.0);
     match icon {
         WeatherIcon::Sun => sun(0.5, 0.5, 0.22, colors),
@@ -211,6 +211,7 @@ fn layers(icon: WeatherIcon, colors: &IconColors) -> Vec<Layer> {
 }
 
 /// Draws `icon` into an RGB canvas inside the square at (x, y) with side `size`.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     pixels: &mut [u8],
@@ -222,7 +223,7 @@ pub fn draw(
     icon: WeatherIcon,
     colors: &IconColors,
 ) {
-    paint(
+    super::vector::paint(
         pixels,
         canvas_width,
         canvas_height,
