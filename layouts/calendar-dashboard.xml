@@ -5,29 +5,39 @@
   - weight="n" shares the parent's space by ratio (default 1).
     Example: weights 1, 2, 1, 2 give heights of 1/6, 2/6, 1/6, 2/6.
   - gap / padding / *-size are percentages of the canvas height.
-  - Components: system (PC load), battery, clock, week (offset 0 = this
-    week, 1 = next, 2 = the week after), news, sky (today's rain chance,
-    sunrise, sunset and moon), spacer (empty space).
-  - <days> draws the days of a week (week 0 = this week, 1 = next, 2 =
-    the week after) from the cell written inside it. weights="2 2 2 2 2 1 1"
-    gives each shown day its share of the width (here Saturday and Sunday
-    half as wide, with week-start="monday"); day-offset/day-count show part
-    of a week.
-  - A cell is built from <box> (outline and fill), <row>/<column>,
-    <text>, <digits> (the bitmap characters), <icon>, <events> and
-    <spacer>. {day} {month} {weekday} {holiday} {temps} {weather} insert the
-    day's values. if="..." shows an element only when one of the named
-    conditions holds; <when test="..."> at the start of a box changes its
-    stroke/fill or fades its contents. Conditions: today past future
-    saturday sunday holiday weather events first-column month-start, each
-    also as not-... Colors: background panel accent text muted saturday
-    holiday warning critical day-color or #RRGGBB, optionally followed by a
-    percentage mixed from the background ("accent 12%").
+  - Components supply values; what each one shows is written inside it:
+      system   one element per item: {value} {label}; gauge warning critical
+      battery  one element per device, from the right: {value} {device};
+               warning critical
+      clock    {yyyy} {yy} {M} {MM} {d} {dd} {ddd} {H} {HH} {h} {hh} {mm} {ampm}
+      days     one element per day (week 0 = this week, 1 = next, 2 = the
+               week after): {day} {month} {weekday} {holiday} {temps}
+               {weather}; today past future saturday sunday holiday weather
+               events first-column month-start
+      sky      {rain} {sunrise} {sunset} {moon-age} {moon-name}; rain-high
+      news     {attribution}; stale headlines attribution
+    weights="2 2 2 2 2 1 1" on <days> gives each shown day its share of the
+    width; day-offset/day-count show part of a week. system and battery
+    take item-width and gap for their items.
+  - Building blocks: <box> (outline and fill), <row>/<column>, <text>
+    (font, font-weight), <digits> (the bitmap characters), <icon> (kind
+    weather or device), <bar> (gauge), <line> (divider), <moon>,
+    <events>, <headlines> and <spacer>. if="..." shows an element only
+    when one of the named conditions holds, each also as not-...;
+    <when test="..."> at the start of a box changes its stroke/fill or
+    fades its contents. Colors: background panel accent text muted
+    saturday holiday warning critical day-color level or #RRGGBB,
+    optionally followed by a percentage mixed from the background
+    ("accent 12%"). Lengths: a percentage of the height, or inner,
+    inner/2, inner*N (the inner padding).
   - <define name="..."> (directly inside <wallpaper>) names an element;
     <use name="..."/> puts a copy of it in place.
-  - Words on screen, which PC items and drives to show, the date and time
-    format, the first day of the week and the icon colors are attributes
-    too: layout-v2.xsd lists each one with its default.
+  - Components written without anything inside (<clock date-size=...
+    time-size=.../>, <week offset=.../> and so on) still work: they stand
+    for the elements layout-v2.xsd describes.
+  - Which PC items and drives to show, the warning levels, the moon names,
+    the first day of the week and the icon colors are attributes:
+    layout-v2.xsd lists each one with its default.
 -->
 <wallpaper
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -97,9 +107,46 @@
     left goes to the space between the calendar and the news.
   -->
   <row weight="161" gap="1.00%">
-    <system weight="2" font-size="2.00%" />
-    <battery weight="1" font-size="2.00%" />
-    <clock weight="1" style="pixel" date-size="2.40%" time-size="8.50%" />
+    <!-- One item per value: CPU, memory, each drive's free space, uptime. -->
+    <system weight="2" item-width="11.10%" gap="inner*3">
+      <column justify="center">
+        <spacer size="1.92%" />
+        <digits value="{value}" size="2.88%" align="center" fit="none" />
+        <spacer size="inner/2" />
+        <bar size="0.40%" if="gauge" />
+        <spacer size="0.40%" if="not-gauge" />
+        <spacer size="0.21%" />
+        <text value="{label}" size="1.60%" color="muted" align="center" />
+        <spacer size="0.65%" />
+      </column>
+    </system>
+    <!-- One item per Bluetooth device, from the right. -->
+    <battery weight="1" item-width="6.00%" gap="inner*2">
+      <column justify="center" align="center">
+        <icon kind="device" value="{device}" size="4.80%" />
+        <spacer size="inner/2" />
+        <bar size="0.40%" length="4.80%" />
+        <spacer size="inner/2" />
+        <spacer size="0.33%" />
+        <digits value="{value}" size="1.33%" color="level" align="center" if="warning" />
+        <digits value="{value}" size="1.33%" align="center" if="not-warning" />
+        <spacer size="0.33%" />
+      </column>
+    </battery>
+    <clock weight="1">
+      <box padding="inner">
+        <column gap="0.68%">
+          <row justify="end">
+            <digits value="{yyyy}/{MM}/{dd}" size="2.40%" color="muted" />
+            <spacer size="0.34%" />
+          </row>
+          <row justify="end">
+            <digits value="{HH}:{mm}" size="8.50%" />
+            <spacer size="1.21%" />
+          </row>
+        </column>
+      </box>
+    </clock>
   </row>
   <days weight="259" week="0">
     <use name="large-day" />
@@ -114,7 +161,44 @@
   </row>
   <spacer weight="56" />
   <row weight="348" gap="1.00%">
-    <news weight="5" title="ニュース" font-size="1.80%" max-items="20" columns="2" />
-    <sky weight="2" title="今日の空" font-size="1.80%" />
+    <news weight="5">
+      <box stroke="panel" fill="background" padding="inner" gap="inner">
+        <text value="ニュース" size="1.80%" color="accent" if="not-stale" />
+        <text value="ニュース　・データが古い" size="1.80%" color="warning" if="stale" />
+        <column weight="1" gap="inner/2">
+          <headlines max="20" columns="2" size="1.80%" line-gap="inner/2" column-gap="inner*3"
+                     divider="panel" empty="ニュースなし" weight="1" />
+          <text value="{attribution}" size="1.20%" color="muted" if="attribution" />
+        </column>
+      </box>
+    </news>
+    <sky weight="2">
+      <box stroke="panel" fill="background" padding="inner" gap="inner">
+        <text value="今日の空" size="1.80%" color="accent" />
+        <column weight="1">
+          <row weight="1" align="center">
+            <text value="降水確率" size="1.80%" color="muted" />
+            <digits value="{rain}" size="2.80%" color="saturday" if="rain-high" />
+            <digits value="{rain}" size="2.80%" if="not-rain-high" />
+          </row>
+          <line />
+          <row weight="1" align="center">
+            <text value="日の出" size="1.80%" color="muted" />
+            <digits value="{sunrise}" size="2.80%" />
+          </row>
+          <line />
+          <row weight="1" align="center">
+            <text value="日の入り" size="1.80%" color="muted" />
+            <digits value="{sunset}" size="2.80%" />
+          </row>
+          <line />
+          <row weight="1" align="center" gap="1.20%">
+            <text value="{moon-name}" size="1.80%" color="muted" />
+            <moon size="3.60%" />
+            <digits value="{moon-age}" size="2.80%" />
+          </row>
+        </column>
+      </box>
+    </sky>
   </row>
 </wallpaper>

@@ -1,20 +1,15 @@
 //! Draws the dashboard: resolves the layout tree into regions and hands each
 //! region to its component.
 
-mod battery;
 mod canvas;
-mod clock;
 mod device_icon;
-mod news;
+mod moon;
 mod output;
-mod sky;
 mod static_layer;
-mod system;
 mod template;
 mod text_cache;
 mod vector;
 pub mod weather_icon;
-mod week;
 
 use crate::calendar::{three_weeks, CalendarDate};
 use crate::clock::LocalDateTime;
@@ -187,66 +182,29 @@ fn draw(canvas: &mut Canvas, input: &RenderInput, pass: Pass) -> AppResult<()> {
         day: clock.day as u8,
     };
     let dates = three_weeks(today, layout.week_start);
-    let dynamic = pass.draws_dynamic();
+    let sources = template::Sources {
+        dates: &dates,
+        today,
+        clock,
+        calendar,
+        holidays: &config.holidays,
+        batteries: input.bluetooth_batteries,
+        stats: input.system_stats,
+    };
 
     for (index, item) in placed.iter().enumerate() {
         canvas.set_order((index + 1, 0));
-        let region = item.region;
-        match item.kind {
-            NodeKind::Battery(battery) if dynamic => battery::draw_bluetooth_battery_header(
+        if let NodeKind::Component(component) = item.kind {
+            template::draw_component(
                 canvas,
-                region,
+                item.region,
                 padding,
                 layout,
-                battery,
-                percentage_pixels(battery.font_size, height),
-                input.bluetooth_batteries,
-            )?,
-            NodeKind::Clock(clock_layout) if dynamic => {
-                clock::draw_clock(canvas, region, padding, layout, clock_layout, clock, height)?
-            }
-            NodeKind::Week(week) => week::draw_week(
-                canvas,
-                region,
-                padding,
-                layout,
-                week,
-                &dates,
-                today,
-                calendar,
-                &config.holidays,
+                component,
+                &sources,
                 height,
                 pass,
-            )?,
-            NodeKind::Days(days) => template::draw_days(
-                canvas,
-                region,
-                padding,
-                layout,
-                days,
-                &dates,
-                today,
-                calendar,
-                &config.holidays,
-                height,
-                pass,
-            )?,
-            NodeKind::News(news) => news::draw_news(
-                canvas, region, padding, layout, news, calendar, height, pass,
-            )?,
-            NodeKind::Sky(sky_layout) => sky::draw_sky(
-                canvas, region, padding, layout, sky_layout, calendar, clock, height, pass,
-            )?,
-            NodeKind::System(system_layout) if dynamic => system::draw_system(
-                canvas,
-                region,
-                padding,
-                layout,
-                system_layout,
-                percentage_pixels(system_layout.font_size, height),
-                input.system_stats,
-            )?,
-            _ => {}
+            )?;
         }
     }
     canvas.set_order((usize::MAX, 0));

@@ -1,147 +1,16 @@
-//! "Today's sky" panel: rain chance, sunrise, sunset and the moon.
+//! The moon: its age at local noon, the almanac name for it, and a
+//! supersampled disc lit by that age.
 
-use super::canvas::{frame_width, mix, percentage_pixels, Canvas};
-use super::Pass;
-use crate::calendar::CalendarDate;
+use super::canvas::Canvas;
 use crate::clock::LocalDateTime;
-use crate::data::{CalendarSnapshot, DaySky};
-use crate::layout::{Layout, PixelRegion, SkyLayout, MOON_PHASES, MOON_PHASE_ENDS};
-use std::error::Error;
-
-type AppResult<T> = Result<T, Box<dyn Error>>;
+use crate::layout::{MOON_PHASES, MOON_PHASE_ENDS};
 
 const SYNODIC_MONTH_DAYS: f64 = 29.530_588_861;
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn draw_sky(
-    canvas: &mut Canvas,
-    region: PixelRegion,
-    padding: i32,
-    layout: &Layout,
-    sky_layout: &SkyLayout,
-    calendar: Option<&CalendarSnapshot>,
-    clock: LocalDateTime,
-    canvas_height: i32,
-    pass: Pass,
-) -> AppResult<()> {
-    let font = percentage_pixels(sky_layout.font_size, canvas_height);
-    let x = region.x + padding;
-    let width = (region.width - padding * 2).max(1);
-    if pass.draws_static() {
-        canvas.frame(
-            region.x,
-            region.y,
-            region.width,
-            region.height,
-            frame_width(canvas_height),
-            layout.panel,
-            layout.background,
-        );
-        canvas.system_text(
-            x,
-            region.y + padding,
-            width,
-            font,
-            layout.accent,
-            &sky_layout.title,
-        )?;
-    }
-
-    let today = CalendarDate {
-        year: clock.year,
-        month: clock.month as u8,
-        day: clock.day as u8,
-    };
-    let sky: Option<DaySky> = calendar.and_then(|snapshot| {
-        snapshot
-            .days
-            .iter()
-            .find(|day| day.date == today)
-            .and_then(|day| day.sky)
-    });
-    let age = moon_age_at_local_noon(clock);
-
-    let top = region.y + padding + font + padding;
-    let bottom = region.y + region.height - padding;
-    let rows = 4;
-    let row_height = ((bottom - top) / rows).max(1);
-    let scale = (row_height * 2 / 5 / 7).max(1);
-    let divider = layout.panel;
-    let time = |value: Option<(u8, u8)>| match value {
-        Some((hour, minute)) => format!("{hour:02}:{minute:02}"),
-        None => "--:--".to_owned(),
-    };
-    let rain = sky.and_then(|sky| sky.rain);
-    let entries: [(&str, String, [u8; 3]); 4] = [
-        (
-            &sky_layout.rain_label,
-            rain.map(|rain| format!("{rain}%"))
-                .unwrap_or_else(|| "--%".to_owned()),
-            if rain.is_some_and(|rain| rain >= sky_layout.rain_highlight_at) {
-                layout.saturday
-            } else {
-                layout.text
-            },
-        ),
-        (
-            &sky_layout.sunrise_label,
-            time(sky.map(|sky| sky.sunrise)),
-            layout.text,
-        ),
-        (
-            &sky_layout.sunset_label,
-            time(sky.map(|sky| sky.sunset)),
-            layout.text,
-        ),
-        (
-            moon_phase_name(age, &sky_layout.moon_names),
-            format!("{age:.1}"),
-            layout.text,
-        ),
-    ];
-    for (index, (label, value, color)) in entries.iter().enumerate() {
-        let row_top = top + index as i32 * row_height;
-        let middle = row_top + row_height / 2;
-        // Dividers and labels stay with the values: in a short panel a
-        // row's divider and label overlap the previous row's digits, and
-        // only drawing them in this order gives the same picture.
-        if !pass.draws_dynamic() {
-            continue;
-        }
-        if index > 0 {
-            canvas.rect(x, row_top, width, 1, divider);
-        }
-        canvas.system_text(
-            x,
-            middle - font * 3 / 5,
-            width / 2,
-            font,
-            layout.muted,
-            label,
-        )?;
-        let value_width = value.chars().count() as i32 * 6 * scale - scale;
-        let value_x = x + width - value_width;
-        canvas.text(value_x, middle - 7 * scale / 2, value, scale, *color);
-        if index == 3 {
-            let radius = 9 * scale / 2;
-            draw_moon(
-                canvas,
-                (value_x - scale * 3 - radius) as f32,
-                middle as f32,
-                radius as f32,
-                age,
-                mix(layout.background, layout.muted, 1, 3),
-                layout.icons.moon,
-            );
-        }
-    }
-    Ok(())
-}
-
-/// Moon age in days at noon today (the Japanese almanac convention).
-/// From the given date alone, so the same clock always gives the same moon
-/// (the picture must not depend on the second it was drawn in).
-fn moon_age_at_local_noon(clock: LocalDateTime) -> f64 {
+/// Moon age in days at local noon on the clock's date (the Japanese almanac
+/// convention). From the date, not the wall clock, so the same input always
+/// gives the same moon.
+pub(super) fn moon_age_at_local_noon(clock: LocalDateTime) -> f64 {
     let days = crate::data::ical::days_from_civil(
         i64::from(clock.year),
         i64::from(clock.month),
@@ -154,7 +23,7 @@ fn moon_age_at_local_noon(clock: LocalDateTime) -> f64 {
 
 /// Days since the last new moon. New moons follow Meeus, "Astronomical
 /// Algorithms" ch. 49, with the four largest periodic terms (about an hour).
-fn moon_age(unix_seconds: f64) -> f64 {
+pub(super) fn moon_age(unix_seconds: f64) -> f64 {
     let julian_day = unix_seconds / 86_400.0 + 2_440_587.5;
     let new_moon = |k: f64| {
         let radians = |degrees: f64| degrees.to_radians();
@@ -177,7 +46,7 @@ fn moon_age(unix_seconds: f64) -> f64 {
 
 /// The layout's name for the moon's age; past the last waning crescent it
 /// is new again.
-fn moon_phase_name(age: f64, names: &[String; MOON_PHASES]) -> &str {
+pub(super) fn moon_phase_name(age: f64, names: &[String; MOON_PHASES]) -> &str {
     if age >= 28.0 {
         return &names[0];
     }
@@ -189,7 +58,7 @@ fn moon_phase_name(age: f64, names: &[String; MOON_PHASES]) -> &str {
 }
 
 /// Moon disc lit as seen from the northern hemisphere: waxing from the right.
-fn draw_moon(
+pub(super) fn draw_moon(
     canvas: &mut Canvas,
     cx: f32,
     cy: f32,

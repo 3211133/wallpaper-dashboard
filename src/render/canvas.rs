@@ -253,19 +253,6 @@ impl Canvas {
         self.aligned_text(x, y, max_width, font_height, color, value, TextAlign::Left)
     }
 
-    /// Like `system_text`, but the text ends at the right edge of the box.
-    pub(super) fn system_text_right(
-        &mut self,
-        x: i32,
-        y: i32,
-        max_width: i32,
-        font_height: i32,
-        color: [u8; 3],
-        value: &str,
-    ) -> AppResult<()> {
-        self.aligned_text(x, y, max_width, font_height, color, value, TextAlign::Right)
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(super) fn aligned_text(
         &mut self,
@@ -432,24 +419,6 @@ pub(super) fn mix(from: [u8; 3], to: [u8; 3], numerator: u16, denominator: u16) 
 
 pub(super) fn percentage_pixels(value: u32, canvas_height: i32) -> i32 {
     ((u64::from(value) * canvas_height as u64 + 5_000) / 10_000).max(1) as i32
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn draw_calendar_line(
-    canvas: &mut Canvas,
-    x: i32,
-    y: &mut i32,
-    width: i32,
-    bottom: i32,
-    font_height: i32,
-    color: [u8; 3],
-    text: &str,
-) -> AppResult<()> {
-    if *y + font_height + 8 <= bottom {
-        canvas.system_text(x, *y, width, font_height, color, text)?;
-        *y += font_height + 4;
-    }
-    Ok(())
 }
 
 /// Whether the 5x7 bitmap digits can draw `character`.

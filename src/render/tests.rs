@@ -58,6 +58,22 @@ fn stats() -> SystemStats {
     }
 }
 
+/// A healthy device and one low enough for the warning colors.
+fn batteries() -> Vec<BluetoothBattery> {
+    vec![
+        BluetoothBattery {
+            name: "ヘッドホン".to_owned(),
+            percent: 86,
+            kind: crate::devices::DeviceKind::Headphones,
+        },
+        BluetoothBattery {
+            name: "マウス".to_owned(),
+            percent: 15,
+            kind: crate::devices::DeviceKind::Mouse,
+        },
+    ]
+}
+
 struct Scratch(PathBuf);
 
 impl Scratch {
@@ -84,7 +100,7 @@ fn picture(
     minute: u16,
     cache: Option<&Path>,
 ) -> (Vec<u8>, StaticLayerOutcome) {
-    let batteries: Vec<BluetoothBattery> = Vec::new();
+    let batteries = batteries();
     let stats = stats();
     let input = RenderInput {
         config,
@@ -104,7 +120,7 @@ fn one_pass_picture(
     layout: &Layout,
     calendar: Option<&CalendarSnapshot>,
 ) -> Vec<u8> {
-    let batteries: Vec<BluetoothBattery> = Vec::new();
+    let batteries = batteries();
     let stats = stats();
     let input = RenderInput {
         config,
@@ -160,6 +176,23 @@ fn week_elements_and_weighted_days_match_too() {
                 "{width}x{height}"
             );
         }
+    }
+}
+
+/// The components written without anything inside stand for the same
+/// elements the bundled layout writes out, so both draw the same picture.
+#[test]
+fn short_forms_draw_what_they_stand_for() {
+    let short =
+        crate::layout::source::parse_source(include_str!("../layout/testdata/weeks-v2.xml"))
+            .unwrap();
+    let written = layout();
+    let data = snapshot(false);
+    for (width, height) in [(1920, 1080), (3840, 2160)] {
+        let config = config(width, height);
+        let (short, _) = picture(&config, &short, Some(&data), 0, None);
+        let (written, _) = picture(&config, &written, Some(&data), 0, None);
+        assert!(short == written, "{width}x{height}");
     }
 }
 
@@ -272,7 +305,7 @@ fn report(
     calendar: Option<&CalendarSnapshot>,
     cache: Option<&Path>,
 ) -> (Vec<u8>, RenderReport) {
-    let batteries: Vec<BluetoothBattery> = Vec::new();
+    let batteries = batteries();
     let stats = stats();
     let input = RenderInput {
         config,

@@ -1,9 +1,44 @@
 <!-- Compiled by wallpaper-dashboard compile-layout. Edit the source XML instead. -->
 <wallpaper version="2" background="#070A07" panel="#1E4A2A" accent="#3DFF7A" text="#B6F5C4" muted="#5C9468" saturday="#6FC7E0" holiday="#FF6B57" warning="#F0B146" critical="#E85B5B" font="DotGothic16" week-start="sunday" icon-sun="#FAC448" icon-cloud="#CED8E6" icon-dark-cloud="#96A2B4" icon-rain="#68A8F5" icon-snow="#F0F6FF" icon-fog="#AAB6C6" icon-moon="#F2E4B2" padding="3.00%" gap="1.50%">
   <row weight="161" gap="1.00%" padding="0.00%">
-    <system weight="2" font-size="2.00%" warning-at="75" critical-at="90" items="cpu memory disks uptime" cpu-label="CPU" memory-label="メモリ" disk-label="{drive}: 空き" uptime-label="起動から" />
-    <battery weight="1" font-size="2.00%" warning-at="50" critical-at="20" />
-    <clock weight="1" style="pixel" date-size="2.40%" time-size="8.50%" date-format="{yyyy}/{MM}/{dd}" time-format="{HH}:{mm}" />
+    <system weight="2" gap="inner*3" item-width="11.10%">
+      <column justify="center">
+        <spacer size="1.92%" />
+        <digits align="center" fit="none" size="2.88%" value="{value}" />
+        <spacer size="inner/2" />
+        <bar if="gauge" size="0.40%" />
+        <spacer if="not-gauge" size="0.40%" />
+        <spacer size="0.21%" />
+        <text align="center" color="muted" size="1.60%" value="{label}" />
+        <spacer size="0.65%" />
+      </column>
+    </system>
+    <battery weight="1" gap="inner*2" item-width="6.00%">
+      <column align="center" justify="center">
+        <icon kind="device" size="4.80%" value="{device}" />
+        <spacer size="inner/2" />
+        <bar length="4.80%" size="0.40%" />
+        <spacer size="inner/2" />
+        <spacer size="0.33%" />
+        <digits align="center" color="level" if="warning" size="1.33%" value="{value}" />
+        <digits align="center" if="not-warning" size="1.33%" value="{value}" />
+        <spacer size="0.33%" />
+      </column>
+    </battery>
+    <clock weight="1">
+      <box padding="inner">
+        <column gap="0.68%">
+          <row justify="end">
+            <digits color="muted" size="2.40%" value="{yyyy}/{MM}/{dd}" />
+            <spacer size="0.34%" />
+          </row>
+          <row justify="end">
+            <digits size="8.50%" value="{HH}:{mm}" />
+            <spacer size="1.21%" />
+          </row>
+        </column>
+      </box>
+    </clock>
   </row>
   <days weight="259" week="0">
     <box fill="background" gap="0.37%" padding="inner" stroke="panel">
@@ -60,7 +95,43 @@
   </row>
   <spacer weight="56" />
   <row weight="348" gap="1.00%" padding="0.00%">
-    <news weight="5" title="ニュース" font-size="1.80%" max-items="20" columns="2" empty-text="ニュースなし" stale-text="データが古い" />
-    <sky weight="2" title="今日の空" font-size="1.80%" rain-highlight-at="50" rain-label="降水確率" sunrise-label="日の出" sunset-label="日の入り" moon-names="新月,三日月,上弦の月,十三夜,満月,十六夜,寝待月,下弦の月,有明月" />
+    <news weight="5">
+      <box fill="background" gap="inner" padding="inner" stroke="panel">
+        <text color="accent" if="not-stale" size="1.80%" value="ニュース" />
+        <text color="warning" if="stale" size="1.80%" value="ニュース　・データが古い" />
+        <column gap="inner/2" weight="1">
+          <headlines column-gap="inner*3" columns="2" divider="panel" empty="ニュースなし" line-gap="inner/2" max="20" size="1.80%" weight="1" />
+          <text color="muted" if="attribution" size="1.20%" value="{attribution}" />
+        </column>
+      </box>
+    </news>
+    <sky weight="2">
+      <box fill="background" gap="inner" padding="inner" stroke="panel">
+        <text color="accent" size="1.80%" value="今日の空" />
+        <column weight="1">
+          <row align="center" weight="1">
+            <text color="muted" size="1.80%" value="降水確率" />
+            <digits color="saturday" if="rain-high" size="2.80%" value="{rain}" />
+            <digits if="not-rain-high" size="2.80%" value="{rain}" />
+          </row>
+          <line />
+          <row align="center" weight="1">
+            <text color="muted" size="1.80%" value="日の出" />
+            <digits size="2.80%" value="{sunrise}" />
+          </row>
+          <line />
+          <row align="center" weight="1">
+            <text color="muted" size="1.80%" value="日の入り" />
+            <digits size="2.80%" value="{sunset}" />
+          </row>
+          <line />
+          <row align="center" gap="1.20%" weight="1">
+            <text color="muted" size="1.80%" value="{moon-name}" />
+            <moon size="3.60%" />
+            <digits size="2.80%" value="{moon-age}" />
+          </row>
+        </column>
+      </box>
+    </sky>
   </row>
 </wallpaper>
