@@ -163,6 +163,43 @@ impl Canvas {
         line: [u8; 3],
         fill: [u8; 3],
     ) {
+        self.record_frame(x, y, width, height);
+        self.rect(x, y, width, height, line);
+        self.rect(
+            x + border,
+            y + border,
+            width - border * 2,
+            height - border * 2,
+            fill,
+        );
+    }
+
+    /// A `border`-pixel outline in `line`, leaving the inside as it is.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn outline(
+        &mut self,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        border: i32,
+        line: [u8; 3],
+    ) {
+        self.record_frame(x, y, width, height);
+        let border = border.min(width / 2).min(height / 2).max(0);
+        self.rect(x, y, width, border, line);
+        self.rect(x, y + height - border, width, border, line);
+        self.rect(x, y + border, border, height - border * 2, line);
+        self.rect(
+            x + width - border,
+            y + border,
+            border,
+            height - border * 2,
+            line,
+        );
+    }
+
+    fn record_frame(&mut self, x: i32, y: i32, width: i32, height: i32) {
         if self.guard.is_none() {
             self.recorded.push(Frame {
                 order: self.order,
@@ -172,14 +209,6 @@ impl Canvas {
                 y1: y.saturating_add(height).min(self.height as i32),
             });
         }
-        self.rect(x, y, width, height, line);
-        self.rect(
-            x + border,
-            y + border,
-            width - border * 2,
-            height - border * 2,
-            fill,
-        );
     }
 
     pub(super) fn text(&mut self, x: i32, y: i32, value: &str, scale: i32, color: [u8; 3]) {

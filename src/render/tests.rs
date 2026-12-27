@@ -138,6 +138,31 @@ fn splitting_the_drawing_changes_no_pixel() {
     }
 }
 
+/// The <week> elements of earlier layouts, and day cells of different
+/// widths starting on Monday, also come out the same when split.
+#[test]
+fn week_elements_and_weighted_days_match_too() {
+    let weighted = BUNDLED_LAYOUT
+        .replacen(r#"gap="1.50%">"#, r#"gap="1.50%" week-start="monday">"#, 1)
+        .replace(r#"week="0">"#, r#"week="0" weights="2 2 2 2 2 1 1">"#)
+        .replace(
+            r#"week="1">"#,
+            r#"week="1" day-offset="2" day-count="3" weights="1 2 3">"#,
+        );
+    let data = snapshot(false);
+    for source in [include_str!("../layout/testdata/weeks-v2.xml"), &weighted] {
+        let layout = crate::layout::source::parse_source(source).unwrap();
+        for (width, height) in [(1920, 1080), (1080, 1920), (3840, 2160)] {
+            let config = config(width, height);
+            let (split, _) = picture(&config, &layout, Some(&data), 0, None);
+            assert!(
+                split == one_pass_picture(&config, &layout, Some(&data)),
+                "{width}x{height}"
+            );
+        }
+    }
+}
+
 /// A sky panel so short that each row's divider and label overlap the
 /// digits of the row above.
 #[test]

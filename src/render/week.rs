@@ -229,7 +229,7 @@ fn lines_that_fit(mut top: i32, bottom: i32, font_height: i32) -> usize {
 /// How many events to show and how many the "ほか○件" line counts, given
 /// the layout's limit and the lines the cell has room for. The last line
 /// is kept for "ほか○件" whenever not every event fits.
-fn split_events(total: usize, max_events: usize, room: usize) -> (usize, usize) {
+pub(super) fn split_events(total: usize, max_events: usize, room: usize) -> (usize, usize) {
     if total <= max_events.min(room) {
         (total, 0)
     } else {

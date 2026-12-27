@@ -10,6 +10,7 @@ mod output;
 mod sky;
 mod static_layer;
 mod system;
+mod template;
 mod text_cache;
 mod vector;
 pub mod weather_icon;
@@ -210,6 +211,19 @@ fn draw(canvas: &mut Canvas, input: &RenderInput, pass: Pass) -> AppResult<()> {
                 padding,
                 layout,
                 week,
+                &dates,
+                today,
+                calendar,
+                &config.holidays,
+                height,
+                pass,
+            )?,
+            NodeKind::Days(days) => template::draw_days(
+                canvas,
+                region,
+                padding,
+                layout,
+                days,
                 &dates,
                 today,
                 calendar,
