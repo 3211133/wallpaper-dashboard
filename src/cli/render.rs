@@ -161,7 +161,7 @@ pub(super) fn render_loaded_inputs(
     logger.debug(
         "render.completed",
         &format!(
-            "elapsed_ms={} static_ms={} dynamic_ms={} write_ms={} static_layer={static_layer} text_reused={} text_drawn={} width={} height={}",
+            "elapsed_ms={} static_ms={} dynamic_ms={} write_ms={} static_layer={static_layer} reused_text_and_icons={} drawn_text_and_icons={} width={} height={}",
             started.elapsed().as_millis(),
             report.static_elapsed.as_millis(),
             report.dynamic_elapsed.as_millis(),

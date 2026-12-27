@@ -1,6 +1,7 @@
-//! Finished text, kept between updates. Windows takes most of the drawing
-//! time to lay out and smooth the letters, yet headlines, events and labels
-//! stay the same for hours. Each drawn string is saved with the pixels it
+//! Finished text and icons, kept between updates. Windows takes most of the
+//! drawing time to lay out and smooth the letters, and the supersampled
+//! weather and device icons are the next largest cost, yet headlines,
+//! events, labels and forecasts stay the same for hours. Each drawn string is saved with the pixels it
 //! produced; when the same string is drawn again over the same pixels, with
 //! the same font, size, color and alignment, the saved pixels are copied in
 //! instead. The result is the same, pixel for pixel.
@@ -12,7 +13,7 @@
 //! build or font starts afresh. Each save keeps only the strings the latest
 //! picture used.
 
-use crate::platform::system_font::{TextRegion, TextStyle};
+use crate::platform::system_font::TextRegion;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::fs;
@@ -33,14 +34,6 @@ pub(super) struct TextCache {
     pub(super) misses: usize,
 }
 
-pub(super) struct TextKey<'a> {
-    pub(super) value: &'a str,
-    pub(super) style: TextStyle,
-    pub(super) font_height: i32,
-    pub(super) color: [u8; 3],
-    pub(super) region: TextRegion,
-}
-
 impl TextCache {
     /// Reads `path`; a missing, damaged or stale file gives an empty cache.
     pub(super) fn load(path: PathBuf, key: u64) -> Self {
@@ -58,22 +51,24 @@ impl TextCache {
         }
     }
 
-    pub(super) fn entry_key(text: &TextKey, pixels: &[u8], canvas_width: u32) -> u64 {
+    /// `drawing` describes everything the drawing depends on besides the
+    /// pixels under `region` (text and its style, or an icon's shapes).
+    pub(super) fn entry_key(
+        drawing: impl Hash,
+        region: TextRegion,
+        pixels: &[u8],
+        canvas_width: u32,
+    ) -> u64 {
         let mut hasher = DefaultHasher::new();
-        text.value.hash(&mut hasher);
-        text.style.face.hash(&mut hasher);
-        text.style.weight.hash(&mut hasher);
-        (text.style.align as u8).hash(&mut hasher);
-        text.font_height.hash(&mut hasher);
-        text.color.hash(&mut hasher);
+        drawing.hash(&mut hasher);
         let TextRegion {
             left,
             top,
             width,
             height,
-        } = text.region;
+        } = region;
         (left, top, width, height).hash(&mut hasher);
-        for row in region_rows(text.region, canvas_width) {
+        for row in region_rows(region, canvas_width) {
             hasher.write(&pixels[row]);
         }
         hasher.finish()
