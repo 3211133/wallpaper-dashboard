@@ -200,7 +200,10 @@ fn read_calendar_data(
         };
         let raw_events = array(take(&mut object, "events")?, "events")?;
         if raw_events.len() > MAX_EVENTS_PER_DAY {
-            return Err(format!("{context}.events may contain at most {MAX_EVENTS_PER_DAY} entries").into());
+            return Err(format!(
+                "{context}.events may contain at most {MAX_EVENTS_PER_DAY} entries"
+            )
+            .into());
         }
         let events = raw_events
             .into_iter()

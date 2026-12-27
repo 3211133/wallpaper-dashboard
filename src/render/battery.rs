@@ -33,6 +33,12 @@ pub(super) fn draw_bluetooth_battery_header(
         let slot_x =
             region.x + region.width - (position as i32 + 1) * slot_width - position as i32 * gap;
         let level_color = battery_fill_color(battery.percent, layout, battery_layout);
+        canvas.touch(
+            slot_x + (slot_width - icon_size) / 2,
+            top,
+            icon_size,
+            icon_size,
+        );
         device_icon::draw(
             &mut canvas.pixels,
             canvas.width,
@@ -106,7 +112,7 @@ mod tests {
     use crate::devices::DeviceKind;
     use crate::layout::compiled;
     use crate::platform::bluetooth_battery::BluetoothBattery;
-    use crate::render::render_bmp;
+    use crate::render::{render_image, RenderInput};
     use std::env;
     use std::path::{Path, PathBuf};
 
@@ -187,15 +193,16 @@ mod tests {
         let config = read_config(Path::new("dashboard.ini")).expect("read dashboard config");
         let (layout, _) = compiled::read_file(Path::new("layouts/calendar-dashboard.compiled.xml"))
             .expect("read compiled layout");
-        render_bmp(
-            &config,
-            None,
-            now_local(),
-            &fixture_batteries(),
-            &crate::platform::system_stats::read_system_stats(),
-            &layout,
-            &output_path,
-        )
-        .expect("render battery preview");
+        let batteries = fixture_batteries();
+        let stats = crate::platform::system_stats::read_system_stats();
+        let input = RenderInput {
+            config: &config,
+            calendar: None,
+            clock: now_local(),
+            bluetooth_batteries: &batteries,
+            system_stats: &stats,
+            layout: &layout,
+        };
+        render_image(&input, None, &output_path).expect("render battery preview");
     }
 }

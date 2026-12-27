@@ -260,6 +260,7 @@ mod bluetooth_battery_fingerprint_tests {
             },
             layout,
             layout_fingerprint,
+            static_cache: None,
         }
     }
 
