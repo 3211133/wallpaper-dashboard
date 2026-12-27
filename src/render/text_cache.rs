@@ -37,8 +37,12 @@ pub(super) struct TextCache {
 impl TextCache {
     /// Reads `path`; a missing, damaged or stale file gives an empty cache.
     pub(super) fn load(path: PathBuf, key: u64) -> Self {
-        let stored = fs::read(&path)
+        // A text cache is a few MB at 4K; anything far larger is not ours.
+        const MAX_LEN: u64 = 256 << 20;
+        let stored = fs::metadata(&path)
             .ok()
+            .filter(|metadata| metadata.len() <= MAX_LEN)
+            .and_then(|_| fs::read(&path).ok())
             .and_then(|bytes| decode(&bytes, key))
             .unwrap_or_default();
         TextCache {
@@ -122,6 +126,11 @@ impl TextCache {
     pub(super) fn save(&self) -> Result<(), String> {
         if self.misses == 0 && self.stored.is_empty() {
             return Ok(());
+        }
+        // Text drawn in a fallback face must not be reused once the bundled
+        // font loads again.
+        if crate::platform::system_font::bundled_font_failed() {
+            return Err("the bundled font did not load".to_owned());
         }
         let mut bytes = Vec::new();
         bytes.extend_from_slice(MAGIC);

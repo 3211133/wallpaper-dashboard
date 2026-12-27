@@ -38,10 +38,25 @@ impl TextStyle {
 /// Registers the bundled font (relative to the working directory, like the
 /// layout and data files) once per process. Nothing is installed in Windows.
 #[cfg(windows)]
+static BUNDLED_FONT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+/// True once this process has tried to register the bundled font and
+/// failed, so text fell back to another face. Never registers it itself:
+/// a run whose text all comes from the cache does not need the font.
+pub fn bundled_font_failed() -> bool {
+    #[cfg(windows)]
+    {
+        BUNDLED_FONT.get() == Some(&false)
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+#[cfg(windows)]
 fn bundled_font_loaded() -> bool {
-    use std::sync::OnceLock;
-    static LOADED: OnceLock<bool> = OnceLock::new();
-    *LOADED.get_or_init(|| {
+    *BUNDLED_FONT.get_or_init(|| {
         #[link(name = "gdi32")]
         unsafe extern "system" {
             fn AddFontResourceExW(name: *const u16, flags: u32, reserved: *mut c_void) -> i32;
