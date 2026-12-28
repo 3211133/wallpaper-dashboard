@@ -10,7 +10,7 @@ mod update_state;
 
 use crate::config::{fits_render_limits, initialize, WallpaperMode};
 use crate::data::refresh;
-use crate::layout::source;
+use crate::layout::{compiled, source};
 use crate::logging::Logger;
 use crate::platform::scheduler;
 use crate::platform::wallpaper::{
@@ -85,7 +85,21 @@ pub fn run(args: &[String], logger: &mut Logger) -> AppResult<()> {
         "refresh-data" => {
             let options = parse_data_refresh_options(&args[1..])?;
             logger.debug("data.refresh.started", "refreshing weather and news data")?;
-            let report = refresh::refresh(&options.config, &options.output, logger)?;
+            // Only the sources the layout shows are fetched. A layout that
+            // cannot be read must not stop the data: fetch every source on.
+            let layout_path = crate::paths::resource(DEFAULT_LAYOUT_IR);
+            let needs = match compiled::read_file(&layout_path) {
+                Ok((layout, _)) => Some(layout.needs()),
+                Err(error) => {
+                    logger.info(
+                        "data.refresh.layout_unread",
+                        &format!("fetching every source that is on: {error}"),
+                    )?;
+                    None
+                }
+            };
+            let report =
+                refresh::refresh(&options.config, &options.output, needs.as_ref(), logger)?;
             // A successful run read every source that is on, so a missing
             // count is a source turned off.
             let count =
@@ -115,7 +129,7 @@ pub fn run(args: &[String], logger: &mut Logger) -> AppResult<()> {
             .flatten()
             .collect::<Vec<_>>();
             let summary = if parts.is_empty() {
-                "nothing to fetch: weather and news are off and no calendar is set".to_owned()
+                "nothing to fetch: no source that is on is in the layout".to_owned()
             } else {
                 parts.join(", ")
             };

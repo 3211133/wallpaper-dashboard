@@ -5,6 +5,7 @@
 
 pub mod compiled;
 mod legacy;
+pub mod needs;
 pub mod source;
 pub mod template;
 

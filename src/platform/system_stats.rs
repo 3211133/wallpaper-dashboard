@@ -1,5 +1,9 @@
 //! This PC's load and state: CPU, memory, fixed drives and uptime.
 
+#[cfg(windows)]
+use crate::layout::needs::Drives;
+use crate::layout::needs::Needs;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SystemStats {
     /// Busy share of all cores since the previous measurement (a few
@@ -55,12 +59,17 @@ pub fn cpu_percent_between(before: CpuTimes, after: CpuTimes) -> Option<u8> {
 #[cfg(windows)]
 const CPU_SAMPLE: std::time::Duration = std::time::Duration::from_millis(250);
 
-/// Reads the current values. A value Windows refuses to give stays 0. With
+/// Reads the values `needs` asks for; the rest stay 0 and Windows is not
+/// asked for them. A value Windows refuses to give stays 0 too. With
 /// `previous` counters from this boot, the CPU load is the average since
 /// then and nothing waits; otherwise it is sampled for `CPU_SAMPLE`.
-/// Returns the counters to pass next time.
+/// Returns the counters to pass next time (`None` when the CPU is not
+/// needed).
 #[cfg(windows)]
-pub fn read_system_stats(previous: Option<CpuTimes>) -> (SystemStats, Option<CpuTimes>) {
+pub fn read_system_stats(
+    previous: Option<CpuTimes>,
+    needs: &Needs,
+) -> (SystemStats, Option<CpuTimes>) {
     #[repr(C)]
     #[derive(Default)]
     struct FileTime {
@@ -103,7 +112,11 @@ pub fn read_system_stats(previous: Option<CpuTimes>) -> (SystemStats, Option<Cpu
     }
 
     // SAFETY: no arguments; returns milliseconds since boot.
-    let uptime_seconds = unsafe { GetTickCount64() } / 1_000;
+    let uptime_seconds = if needs.cpu || needs.uptime {
+        (unsafe { GetTickCount64() }) / 1_000
+    } else {
+        0
+    };
     let boot = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -124,7 +137,7 @@ pub fn read_system_stats(previous: Option<CpuTimes>) -> (SystemStats, Option<Cpu
         })
     };
     let mut stats = SystemStats::default();
-    let now = cpu_times();
+    let now = if needs.cpu { cpu_times() } else { None };
     let since_previous = previous
         .zip(now)
         .and_then(|(before, after)| cpu_percent_between(before, after));
@@ -147,15 +160,19 @@ pub fn read_system_stats(previous: Option<CpuTimes>) -> (SystemStats, Option<Cpu
         ..Default::default()
     };
     // SAFETY: `memory` is a MEMORYSTATUSEX with its length field set.
-    if unsafe { GlobalMemoryStatusEx(&mut memory) } != 0 {
+    if needs.memory && unsafe { GlobalMemoryStatusEx(&mut memory) } != 0 {
         stats.memory_percent = memory.memory_load.min(100) as u8;
     }
 
     const DRIVE_FIXED: u32 = 3;
     // SAFETY: no arguments; bit n set means drive letter 'A' + n exists.
-    let drive_bits = unsafe { GetLogicalDrives() };
+    let drive_bits = if needs.drives == Drives::None {
+        0
+    } else {
+        unsafe { GetLogicalDrives() }
+    };
     for (index, letter) in ('A'..='Z').enumerate() {
-        if drive_bits & (1 << index) == 0 {
+        if drive_bits & (1 << index) == 0 || !needs.drives.includes(letter) {
             continue;
         }
         let root: Vec<u16> = format!("{letter}:\\").encode_utf16().chain([0]).collect();
@@ -176,11 +193,16 @@ pub fn read_system_stats(previous: Option<CpuTimes>) -> (SystemStats, Option<Cpu
         }
     }
 
-    stats.uptime_seconds = uptime_seconds;
+    if needs.uptime {
+        stats.uptime_seconds = uptime_seconds;
+    }
     (stats, latest)
 }
 
 #[cfg(not(windows))]
-pub fn read_system_stats(_previous: Option<CpuTimes>) -> (SystemStats, Option<CpuTimes>) {
+pub fn read_system_stats(
+    _previous: Option<CpuTimes>,
+    _needs: &Needs,
+) -> (SystemStats, Option<CpuTimes>) {
     (SystemStats::default(), None)
 }
