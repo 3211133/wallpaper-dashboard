@@ -222,7 +222,7 @@ mod tests {
     #[test]
     fn cache_round_trips_and_rejects_garbage() {
         let batteries = vec![BluetoothBattery {
-            name: "LE_ATH-M50xBT2 left".to_owned(),
+            name: "Headset H1 left".to_owned(),
             percent: 20,
             kind: DeviceKind::Headphones,
         }];

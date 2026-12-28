@@ -2,6 +2,11 @@
 //!
 //! Some devices do not report battery data to Windows. Those devices simply do not appear in
 //! this list; this module does not connect to or poll the Bluetooth radio directly.
+//!
+//! Whether a device is connected comes from its device container
+//! (`DEVPKEY_DeviceContainer_IsConnected`), not from the node that holds the battery value:
+//! a profile node such as Hands-Free AG keeps its last value and is not marked disconnected
+//! when the headset goes away.
 
 use crate::devices::{kind_from_system, matching_rule, DeviceKind, DeviceRule};
 
@@ -42,12 +47,42 @@ struct ReportedDevice {
     container: Option<Vec<u8>>,
 }
 
-/// Applies the rules, drops hidden devices and keeps one entry per device
-/// container (a headset can appear once per Bluetooth profile).
-fn classify(devices: Vec<ReportedDevice>, rules: &[DeviceRule]) -> Vec<BluetoothBattery> {
+/// Writes a container id (a GUID as Windows stores it in memory) the way the container
+/// query names it: `{de4342c5-306a-5244-bfb2-b83b73ae15eb}`.
+fn container_text(bytes: &[u8]) -> Option<String> {
+    let bytes: &[u8; 16] = bytes.try_into().ok()?;
+    let data1 = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+    let data2 = u16::from_le_bytes([bytes[4], bytes[5]]);
+    let data3 = u16::from_le_bytes([bytes[6], bytes[7]]);
+    let tail: String = bytes[10..]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Some(format!(
+        "{{{data1:08x}-{data2:04x}-{data3:04x}-{:02x}{:02x}-{tail}}}",
+        bytes[8], bytes[9]
+    ))
+}
+
+/// Keeps devices whose container is connected, applies the rules, drops hidden devices and
+/// keeps one entry per device container (a headset can appear once per Bluetooth profile).
+/// `connected` holds container ids in lower case.
+fn classify(
+    devices: Vec<ReportedDevice>,
+    connected: &[String],
+    rules: &[DeviceRule],
+) -> Vec<BluetoothBattery> {
     let mut seen_containers = Vec::new();
     let mut batteries = Vec::new();
     for device in devices {
+        let is_connected = device
+            .container
+            .as_deref()
+            .and_then(container_text)
+            .is_some_and(|container| connected.contains(&container));
+        if !is_connected {
+            continue;
+        }
         let kind = match matching_rule(rules, &device.name) {
             Some(rule) => match rule.kind {
                 Some(kind) => kind,
@@ -85,7 +120,14 @@ fn battery_percent_from_property(property_type: u32, value: &[u8]) -> Option<u8>
 pub fn read_connected_batteries(rules: &[DeviceRule]) -> Vec<BluetoothBattery> {
     #[cfg(windows)]
     {
-        classify(windows::read_connected_devices(), rules)
+        // Without the connected list no device can be shown as connected.
+        let Some(connected) = windows::connected_containers() else {
+            return Vec::new();
+        };
+        if connected.is_empty() {
+            return Vec::new();
+        }
+        classify(windows::read_battery_devices(), &connected, rules)
     }
 
     #[cfg(not(windows))]
@@ -106,10 +148,15 @@ mod windows {
     const DIGCF_ALLCLASSES: u32 = 0x0000_0004;
     const SPDRP_FRIENDLYNAME: u32 = 0x0000_000c;
     const SPDRP_DEVICEDESC: u32 = 0x0000_0000;
-    const DN_DEVICE_DISCONNECTED: u32 = 0x0200_0000;
-    const CR_SUCCESS: u32 = 0;
+    const DEV_OBJECT_TYPE_DEVICE_CONTAINER: u32 = 2;
+    const DEV_QUERY_FLAG_NONE: u32 = 0;
+    const DEVPROP_STORE_SYSTEM: u32 = 0;
+    const DEVPROP_OPERATOR_EQUALS: u32 = 2;
+    const DEVPROP_TYPE_BOOLEAN: u32 = 0x0011;
+    const DEVPROP_TRUE: u8 = 0xff;
 
     #[repr(C)]
+    #[derive(Clone, Copy)]
     struct Guid {
         data1: u32,
         data2: u16,
@@ -118,6 +165,7 @@ mod windows {
     }
 
     #[repr(C)]
+    #[derive(Clone, Copy)]
     struct DevPropKey {
         format_id: Guid,
         property_id: u32,
@@ -156,6 +204,41 @@ mod windows {
         },
         property_id: 2,
     };
+
+    // DEVPKEY_DeviceContainer_IsConnected: whether the physical device is connected now.
+    const CONTAINER_IS_CONNECTED: DevPropKey = DevPropKey {
+        format_id: CONTAINER_CATEGORY.format_id,
+        property_id: 55,
+    };
+
+    #[repr(C)]
+    struct DevPropCompKey {
+        key: DevPropKey,
+        store: u32,
+        locale_name: *const u16,
+    }
+
+    #[repr(C)]
+    struct DevProperty {
+        comp_key: DevPropCompKey,
+        property_type: u32,
+        buffer_size: u32,
+        buffer: *mut c_void,
+    }
+
+    #[repr(C)]
+    struct DevPropFilterExpression {
+        operator: u32,
+        property: DevProperty,
+    }
+
+    #[repr(C)]
+    struct DevObject {
+        object_type: u32,
+        object_id: *const u16,
+        property_count: u32,
+        properties: *const DevProperty,
+    }
 
     #[repr(C)]
     struct DeviceInfoData {
@@ -207,14 +290,82 @@ mod windows {
         fn SetupDiDestroyDeviceInfoList(device_info_set: *mut c_void) -> i32;
     }
 
-    #[link(name = "cfgmgr32")]
+    // cfgmgr32.dll exports these (Windows 10 and later), but the SDK's cfgmgr32.lib does not
+    // list them, so the import is generated here.
+    #[link(name = "cfgmgr32", kind = "raw-dylib")]
     unsafe extern "system" {
-        fn CM_Get_DevNode_Status(
-            status: *mut u32,
-            problem_number: *mut u32,
-            device_instance: u32,
-            flags: u32,
-        ) -> u32;
+        fn DevGetObjects(
+            object_type: u32,
+            query_flags: u32,
+            requested_count: u32,
+            requested: *const DevPropCompKey,
+            filter_count: u32,
+            filter: *const DevPropFilterExpression,
+            object_count: *mut u32,
+            objects: *mut *const DevObject,
+        ) -> i32;
+        fn DevFreeObjects(object_count: u32, objects: *const DevObject);
+    }
+
+    /// The ids (lower case) of the device containers Windows reports as connected, or None
+    /// when the query fails. Containers are read from Windows' store and answer in a few
+    /// milliseconds; association endpoints would say the same but wait for a Bluetooth scan.
+    pub(super) fn connected_containers() -> Option<Vec<String>> {
+        let mut is_true = DEVPROP_TRUE;
+        let filter = [DevPropFilterExpression {
+            operator: DEVPROP_OPERATOR_EQUALS,
+            property: DevProperty {
+                comp_key: DevPropCompKey {
+                    key: CONTAINER_IS_CONNECTED,
+                    store: DEVPROP_STORE_SYSTEM,
+                    locale_name: ptr::null(),
+                },
+                property_type: DEVPROP_TYPE_BOOLEAN,
+                buffer_size: 1,
+                buffer: (&mut is_true as *mut u8).cast(),
+            },
+        }];
+        let mut count = 0;
+        let mut objects: *const DevObject = ptr::null();
+        // SAFETY: the filter (and the byte it points to) outlives the call and its count matches;
+        // the results are released with DevFreeObjects below.
+        let result = unsafe {
+            DevGetObjects(
+                DEV_OBJECT_TYPE_DEVICE_CONTAINER,
+                DEV_QUERY_FLAG_NONE,
+                0,
+                ptr::null(),
+                filter.len() as u32,
+                filter.as_ptr(),
+                &mut count,
+                &mut objects,
+            )
+        };
+        if result < 0 {
+            return None;
+        }
+        let mut containers = Vec::new();
+        if !objects.is_null() {
+            // SAFETY: DevGetObjects returned `count` objects at `objects`.
+            let list = unsafe { std::slice::from_raw_parts(objects, count as usize) };
+            for object in list {
+                if object.object_id.is_null() {
+                    continue;
+                }
+                // SAFETY: the object id is a null-terminated UTF-16 string owned by the result.
+                let id = unsafe {
+                    let mut length = 0;
+                    while *object.object_id.add(length) != 0 {
+                        length += 1;
+                    }
+                    String::from_utf16_lossy(std::slice::from_raw_parts(object.object_id, length))
+                };
+                containers.push(id.to_ascii_lowercase());
+            }
+            // SAFETY: these are the objects DevGetObjects returned, freed once.
+            unsafe { DevFreeObjects(count, objects) };
+        }
+        Some(containers)
     }
 
     struct DeviceInfoSet(*mut c_void);
@@ -226,7 +377,7 @@ mod windows {
         }
     }
 
-    pub(super) fn read_connected_devices() -> Vec<ReportedDevice> {
+    pub(super) fn read_battery_devices() -> Vec<ReportedDevice> {
         // SAFETY: null filters request the local machine's present device instances.
         let handle = unsafe {
             SetupDiGetClassDevsW(
@@ -267,15 +418,6 @@ mod windows {
                 continue;
             };
             if !instance_id.to_ascii_uppercase().starts_with("BTH") {
-                continue;
-            }
-
-            let mut status = 0;
-            let mut problem = 0;
-            // SAFETY: `dev_inst` came from this device info set; output pointers are valid.
-            let status_result =
-                unsafe { CM_Get_DevNode_Status(&mut status, &mut problem, device.dev_inst, 0) };
-            if status_result != CR_SUCCESS || status & DN_DEVICE_DISCONNECTED != 0 {
                 continue;
             }
 
@@ -421,7 +563,8 @@ mod windows {
 #[cfg(test)]
 mod tests {
     use super::{
-        battery_percent_from_property, classify, string_list_from_property, ReportedDevice,
+        battery_percent_from_property, classify, container_text, string_list_from_property,
+        ReportedDevice,
     };
     use crate::devices::{DeviceKind, DeviceRule};
 
@@ -430,16 +573,55 @@ mod tests {
             name: name.to_owned(),
             percent: 80,
             categories: categories.iter().map(|value| (*value).to_owned()).collect(),
-            instance_id: "BTHLE\\DEV_000A454C6133".to_owned(),
-            container: Some(vec![container]),
+            instance_id: "BTHLE\\DEV_000000000001".to_owned(),
+            container: Some(container_bytes(container)),
         }
+    }
+
+    /// A container id whose last byte is `last`; its text is `container_id(last)`.
+    fn container_bytes(last: u8) -> Vec<u8> {
+        let mut bytes = vec![0u8; 16];
+        bytes[15] = last;
+        bytes
+    }
+
+    fn container_id(last: u8) -> String {
+        format!("{{00000000-0000-0000-0000-0000000000{last:02x}}}")
+    }
+
+    #[test]
+    fn devices_whose_container_is_not_connected_are_left_out() {
+        let headset = reported("Headset H1 Hands-Free AG", &["Audio.Headphone"], 1);
+        let keyboard = reported("Keyboard K1", &["Input.Keyboard"], 2);
+        let mut unknown = reported("No container", &["Input.Mouse"], 3);
+        unknown.container = None;
+        let batteries = classify(vec![headset, keyboard, unknown], &[container_id(2)], &[]);
+        let names: Vec<_> = batteries
+            .iter()
+            .map(|battery| battery.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["Keyboard K1"]);
+    }
+
+    #[test]
+    fn container_ids_are_written_like_the_container_query_names_them() {
+        // {12345678-9abc-def0-1122-334455667788} as Windows stores it in memory.
+        let bytes = [
+            0x78, 0x56, 0x34, 0x12, 0xbc, 0x9a, 0xf0, 0xde, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66,
+            0x77, 0x88,
+        ];
+        assert_eq!(
+            container_text(&bytes).as_deref(),
+            Some("{12345678-9abc-def0-1122-334455667788}")
+        );
+        assert_eq!(container_text(&bytes[..15]), None);
     }
 
     #[test]
     fn devices_are_classified_hidden_deduplicated_and_sorted_by_kind() {
         let rules = vec![
             DeviceRule {
-                prefix: "Node 75".to_owned(),
+                prefix: "Keyboard K".to_owned(),
                 kind: Some(DeviceKind::Keyboard),
             },
             DeviceRule {
@@ -449,11 +631,12 @@ mod tests {
         ];
         let batteries = classify(
             vec![
-                reported("MX Master 3S", &["Input.Mouse"], 1),
-                reported("Node 75 HP JIS-1", &["Unknown"], 2),
+                reported("Mouse M1", &["Input.Mouse"], 1),
+                reported("Keyboard K1", &["Unknown"], 2),
                 reported("Spare Mouse", &["Input.Mouse"], 3),
-                reported("Node 75 HP JIS-1 (profile 2)", &["Unknown"], 2),
+                reported("Keyboard K1 (profile 2)", &["Unknown"], 2),
             ],
+            &[container_id(1), container_id(2), container_id(3)],
             &rules,
         );
         let summary: Vec<_> = batteries
@@ -463,8 +646,8 @@ mod tests {
         assert_eq!(
             summary,
             vec![
-                ("Node 75 HP JIS-1", DeviceKind::Keyboard),
-                ("MX Master 3S", DeviceKind::Mouse),
+                ("Keyboard K1", DeviceKind::Keyboard),
+                ("Mouse M1", DeviceKind::Mouse),
             ]
         );
     }
