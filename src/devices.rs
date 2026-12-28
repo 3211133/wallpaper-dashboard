@@ -188,32 +188,32 @@ mod tests {
     #[test]
     fn rules_match_the_longest_prefix_and_can_hide() {
         let rules = parse_rules(
-            "# comment\nNode 75 = keyboard\nLE_ATH = headphones\nLE_ATH-M50xBT2 Hands-Free = hide\n",
+            "# comment\nKeyboard K = keyboard\nHeadset = headphones\nHeadset H1 Hands-Free = hide\n",
         )
         .unwrap();
         assert_eq!(
-            matching_rule(&rules, "node 75 HP JIS-1").unwrap().kind,
+            matching_rule(&rules, "keyboard K1").unwrap().kind,
             Some(DeviceKind::Keyboard)
         );
         assert_eq!(
-            matching_rule(&rules, "LE_ATH-M50xBT2").unwrap().kind,
+            matching_rule(&rules, "Headset H1").unwrap().kind,
             Some(DeviceKind::Headphones)
         );
         assert_eq!(
-            matching_rule(&rules, "LE_ATH-M50xBT2 Hands-Free AG")
+            matching_rule(&rules, "Headset H1 Hands-Free AG")
                 .unwrap()
                 .kind,
             None
         );
-        assert!(matching_rule(&rules, "MX Master 3S").is_none());
+        assert!(matching_rule(&rules, "Mouse M1").is_none());
     }
 
     #[test]
     fn rules_reject_unknown_kinds_and_missing_separators() {
-        assert!(parse_rules("Node 75 = toaster")
+        assert!(parse_rules("Keyboard K = toaster")
             .unwrap_err()
             .contains("unknown kind 'toaster'"));
-        assert!(parse_rules("Node 75")
+        assert!(parse_rules("Keyboard K")
             .unwrap_err()
             .contains("expected 'device name = kind'"));
     }

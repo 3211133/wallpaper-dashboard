@@ -8,5 +8,5 @@
 #   機器名は大文字小文字を区別せず先頭一致。複数当たるときは長い方を使う。
 #   機器名はWindowsの「設定 > Bluetoothとデバイス」に出ている名前。
 
-Node 75 = keyboard
-LE_ATH-M50xBT2 = headphones
+My Keyboard = keyboard
+My Headset = headphones

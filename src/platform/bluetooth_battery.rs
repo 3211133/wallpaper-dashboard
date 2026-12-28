@@ -573,7 +573,7 @@ mod tests {
             name: name.to_owned(),
             percent: 80,
             categories: categories.iter().map(|value| (*value).to_owned()).collect(),
-            instance_id: "BTHLE\\DEV_000A454C6133".to_owned(),
+            instance_id: "BTHLE\\DEV_000000000001".to_owned(),
             container: Some(container_bytes(container)),
         }
     }
@@ -591,8 +591,8 @@ mod tests {
 
     #[test]
     fn devices_whose_container_is_not_connected_are_left_out() {
-        let headset = reported("LE_ATH-M50xBT2 Hands-Free AG", &["Audio.Headphone"], 1);
-        let keyboard = reported("Node 75 HP JIS-1", &["Input.Keyboard"], 2);
+        let headset = reported("Headset H1 Hands-Free AG", &["Audio.Headphone"], 1);
+        let keyboard = reported("Keyboard K1", &["Input.Keyboard"], 2);
         let mut unknown = reported("No container", &["Input.Mouse"], 3);
         unknown.container = None;
         let batteries = classify(vec![headset, keyboard, unknown], &[container_id(2)], &[]);
@@ -600,19 +600,19 @@ mod tests {
             .iter()
             .map(|battery| battery.name.as_str())
             .collect();
-        assert_eq!(names, vec!["Node 75 HP JIS-1"]);
+        assert_eq!(names, vec!["Keyboard K1"]);
     }
 
     #[test]
     fn container_ids_are_written_like_the_container_query_names_them() {
-        // {65817550-5571-5244-b14c-ab82d7e1cdab} as Windows stores it in memory.
+        // {12345678-9abc-def0-1122-334455667788} as Windows stores it in memory.
         let bytes = [
-            0x50, 0x75, 0x81, 0x65, 0x71, 0x55, 0x44, 0x52, 0xb1, 0x4c, 0xab, 0x82, 0xd7, 0xe1,
-            0xcd, 0xab,
+            0x78, 0x56, 0x34, 0x12, 0xbc, 0x9a, 0xf0, 0xde, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66,
+            0x77, 0x88,
         ];
         assert_eq!(
             container_text(&bytes).as_deref(),
-            Some("{65817550-5571-5244-b14c-ab82d7e1cdab}")
+            Some("{12345678-9abc-def0-1122-334455667788}")
         );
         assert_eq!(container_text(&bytes[..15]), None);
     }
@@ -621,7 +621,7 @@ mod tests {
     fn devices_are_classified_hidden_deduplicated_and_sorted_by_kind() {
         let rules = vec![
             DeviceRule {
-                prefix: "Node 75".to_owned(),
+                prefix: "Keyboard K".to_owned(),
                 kind: Some(DeviceKind::Keyboard),
             },
             DeviceRule {
@@ -631,10 +631,10 @@ mod tests {
         ];
         let batteries = classify(
             vec![
-                reported("MX Master 3S", &["Input.Mouse"], 1),
-                reported("Node 75 HP JIS-1", &["Unknown"], 2),
+                reported("Mouse M1", &["Input.Mouse"], 1),
+                reported("Keyboard K1", &["Unknown"], 2),
                 reported("Spare Mouse", &["Input.Mouse"], 3),
-                reported("Node 75 HP JIS-1 (profile 2)", &["Unknown"], 2),
+                reported("Keyboard K1 (profile 2)", &["Unknown"], 2),
             ],
             &[container_id(1), container_id(2), container_id(3)],
             &rules,
@@ -646,8 +646,8 @@ mod tests {
         assert_eq!(
             summary,
             vec![
-                ("Node 75 HP JIS-1", DeviceKind::Keyboard),
-                ("MX Master 3S", DeviceKind::Mouse),
+                ("Keyboard K1", DeviceKind::Keyboard),
+                ("Mouse M1", DeviceKind::Mouse),
             ]
         );
     }
