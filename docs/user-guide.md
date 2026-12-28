@@ -171,7 +171,7 @@ holiday=2026-12-29 年末休み
    .\wallpaper-dashboard.exe show-paths
    ```
 
-   1行目が `data folder: C:\Users\…\AppData\Local\WallpaperDashboard` なら、そこにある設定とデータをこのフォルダーへコピーし、古いフォルダーは名前を変えて残します。うまく動いたのを確かめてから消してください。
+   1行目が `data folder: C:\Users\<名前>\AppData\Local\WallpaperDashboard` なら、そこにある設定とデータをこのフォルダーへコピーし、古いフォルダーは名前を変えて残します。うまく動いたのを確かめてから消してください。
 
    ```powershell
    $old = "$env:LOCALAPPDATA\WallpaperDashboard"

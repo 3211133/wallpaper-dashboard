@@ -32,6 +32,19 @@ jobs:
       - name: Test
         run: cargo test --locked
 
+      # The same build and packing as release.yml, so a file that would stop a
+      # release (a user profile path in a packed file, a missing file) fails
+      # the pull request instead of the release run.
+      - name: Build
+        shell: pwsh
+        run: |
+          $env:RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=~"
+          cargo build --release --locked
+
+      - name: Package
+        shell: pwsh
+        run: .\tools\package-release.ps1
+
   # Known vulnerabilities, yanked crates, licenses and crate sources, per
   # deny.toml. The action runs in a Linux container, so this job is not on
   # Windows; it only reads Cargo.lock.
