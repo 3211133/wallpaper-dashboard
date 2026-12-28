@@ -7,8 +7,12 @@
 //! The file also keeps Windows' CPU time counters: the next measurement
 //! compares against them, so the CPU load is the average over those few
 //! minutes and nobody waits for a sample.
+//! Only what the layout shows is measured: nothing at all when it shows no
+//! PC value and no battery. The cache keeps which values it holds, so a
+//! changed layout measures again.
 
 use crate::devices::{DeviceKind, DeviceRule};
+use crate::layout::needs::Needs;
 use crate::platform::bluetooth_battery::{read_connected_batteries, BluetoothBattery};
 use crate::platform::system_stats::{read_system_stats, CpuTimes, DiskSpace, SystemStats};
 use std::fs;
@@ -20,25 +24,38 @@ pub const MAX_AGE_SECONDS: u64 = 300;
 /// Counters older than this are not compared against: after hours without
 /// updates (logged off, asleep) the average would hide the current load.
 const MAX_CPU_GAP_SECONDS: u64 = 3 * MAX_AGE_SECONDS;
-const FORMAT: &str = "sensors-v1";
+const FORMAT: &str = "sensors-v2";
 
 pub struct Sensors {
     pub batteries: Vec<BluetoothBattery>,
     pub stats: SystemStats,
-    /// False when the values came from the cache file.
+    /// False when the values came from the cache file, or nothing is needed.
     pub measured: bool,
 }
 
-/// Cached values if they are recent enough, otherwise a new measurement
-/// (which is then saved; a failed save only means measuring again next time).
-pub fn read_sensors(rules: &[DeviceRule], cache_path: &Path) -> Sensors {
+/// What `needs` asks for: cached values if they are recent enough and were
+/// measured for the same needs, otherwise a new measurement (which is then
+/// saved; a failed save only means measuring again next time). With nothing
+/// needed, nothing is measured, read or written.
+pub fn read_sensors(rules: &[DeviceRule], cache_path: &Path, needs: &Needs) -> Sensors {
+    if !needs.sensors() {
+        return Sensors {
+            batteries: Vec::new(),
+            stats: SystemStats::default(),
+            measured: false,
+        };
+    }
+    let key = needs.sensor_key();
     let now = unix_now();
     let cached = fs::read_to_string(cache_path)
         .ok()
         .and_then(|text| parse_cache(&text));
     let mut previous_cpu = None;
     if let Some(cached) = cached {
-        if cached.measured_at <= now && now - cached.measured_at < MAX_AGE_SECONDS {
+        if cached.needs == key
+            && cached.measured_at <= now
+            && now - cached.measured_at < MAX_AGE_SECONDS
+        {
             let mut stats = cached.stats;
             stats.uptime_seconds = now.saturating_sub(cached.boot);
             return Sensors {
@@ -51,9 +68,13 @@ pub fn read_sensors(rules: &[DeviceRule], cache_path: &Path) -> Sensors {
             previous_cpu = cached.cpu_times;
         }
     }
-    let batteries = read_connected_batteries(rules);
-    let (stats, cpu_times) = read_system_stats(previous_cpu);
-    let text = format_cache(now, &batteries, &stats, cpu_times);
+    let batteries = if needs.batteries {
+        read_connected_batteries(rules)
+    } else {
+        Vec::new()
+    };
+    let (stats, cpu_times) = read_system_stats(previous_cpu, needs);
+    let text = format_cache(now, &key, &batteries, &stats, cpu_times);
     if let Some(parent) = cache_path
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
@@ -77,12 +98,13 @@ fn unix_now() -> u64 {
 
 fn format_cache(
     now: u64,
+    needs: &str,
     batteries: &[BluetoothBattery],
     stats: &SystemStats,
     cpu_times: Option<CpuTimes>,
 ) -> String {
     let mut text = format!(
-        "{FORMAT}\nmeasured {now}\ncpu {}\nmemory {}\nboot {}\n",
+        "{FORMAT}\nmeasured {now}\nneeds {needs}\ncpu {}\nmemory {}\nboot {}\n",
         stats.cpu_percent,
         stats.memory_percent,
         now.saturating_sub(stats.uptime_seconds)
@@ -120,6 +142,8 @@ fn format_cache(
 
 struct Cached {
     measured_at: u64,
+    /// `Needs::sensor_key` of the layout it was measured for.
+    needs: String,
     batteries: Vec<BluetoothBattery>,
     /// Without uptime: that comes from `boot`.
     stats: SystemStats,
@@ -134,13 +158,14 @@ fn parse_cache(text: &str) -> Option<Cached> {
     if lines.next()? != FORMAT {
         return None;
     }
-    let (mut measured, mut boot, mut cpu_times) = (None, None, None);
+    let (mut measured, mut needs, mut boot, mut cpu_times) = (None, None, None, None);
     let mut stats = SystemStats::default();
     let mut batteries = Vec::new();
     for line in lines {
         let (key, rest) = line.split_once(' ')?;
         match key {
             "measured" => measured = Some(rest.parse().ok()?),
+            "needs" => needs = Some(rest.to_owned()),
             "boot" => boot = Some(rest.parse().ok()?),
             "cpu" => stats.cpu_percent = rest.parse().ok().filter(|value| *value <= 100)?,
             "memory" => stats.memory_percent = rest.parse().ok().filter(|value| *value <= 100)?,
@@ -178,6 +203,7 @@ fn parse_cache(text: &str) -> Option<Cached> {
     }
     Some(Cached {
         measured_at: measured?,
+        needs: needs?,
         batteries,
         stats,
         boot: boot?,
@@ -215,19 +241,23 @@ mod tests {
             total: 9_000,
             boot: 6_400,
         };
-        let text = format_cache(10_000, &batteries, &stats, Some(times));
+        let text = format_cache(10_000, "cpu batteries", &batteries, &stats, Some(times));
         let parsed = parse_cache(&text).unwrap();
         assert_eq!(parsed.measured_at, 10_000);
+        assert_eq!(parsed.needs, "cpu batteries");
         assert_eq!(parsed.boot, 6_400);
         assert_eq!(parsed.batteries, batteries);
         assert_eq!(parsed.stats.disks, stats.disks);
         assert_eq!(parsed.stats.cpu_percent, 15);
         assert_eq!(parsed.cpu_times, Some(times));
         // A file written before the counters were kept is still read.
-        let old = format_cache(10_000, &batteries, &stats, None);
+        let old = format_cache(10_000, "cpu", &batteries, &stats, None);
         assert_eq!(parse_cache(&old).unwrap().cpu_times, None);
         assert!(parse_cache(&text.replace("cpu-times 7000", "cpu-times x")).is_none());
         assert!(parse_cache("sensors-v0\nmeasured 1\nboot 0\n").is_none());
+        // A file from before the needs were kept is measured again.
+        assert!(parse_cache("sensors-v1\nmeasured 1\nboot 0\n").is_none());
+        assert!(parse_cache(&text.replace("needs cpu batteries\n", "")).is_none());
         assert!(parse_cache(&text.replace("cpu 15", "cpu 150")).is_none());
         assert!(parse_cache(&text.replace("headphones", "toaster")).is_none());
     }

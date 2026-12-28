@@ -1,7 +1,8 @@
 //! `refresh-data`: fetches weather, news and calendars and writes JSON v2.
 //! Each source is optional and stands on its own: one that is turned off
 //! is never contacted, and one that fails keeps what the file already had
-//! while the others still update.
+//! while the others still update. A source the layout does not show is
+//! treated as turned off: it is not contacted and the file holds none of it.
 //!
 //! - `settings`: reads `data-sources.ini`.
 //! - `fetch`: HTTPS requests through curl.exe.
@@ -20,6 +21,7 @@ use crate::clock::{local_utc_offset_minutes, now_local, now_utc_timestamp};
 use crate::data::ical::{self, TimeContext};
 use crate::data::rss::parse_nhk_rss;
 use crate::data::MAX_NEWS_ITEMS;
+use crate::layout::needs::Needs;
 use crate::logging::Logger;
 use fetch::curl_get;
 use std::collections::HashMap;
@@ -51,17 +53,34 @@ pub struct RefreshReport {
     pub calendar_events: Option<usize>,
 }
 
+/// `needs` is what the layout shows; `None` (the layout could not be read)
+/// fetches every source that is on.
 pub fn refresh(
     config_path: &Path,
     output_path: &Path,
+    needs: Option<&Needs>,
     logger: &mut Logger,
 ) -> AppResult<RefreshReport> {
-    let settings = read_settings(config_path)?;
+    let mut settings = read_settings(config_path)?;
+    let (mut weather_off, mut news_off) = ("weather=off", "news=off");
+    if let Some(needs) = needs {
+        if !needs.weather && settings.weather.take().is_some() {
+            weather_off = "not in the layout";
+        }
+        if !needs.news && !settings.news_feeds.is_empty() {
+            settings.news_feeds.clear();
+            news_off = "not in the layout";
+        }
+        if !needs.calendar && !settings.calendar_urls.is_empty() {
+            settings.calendar_urls.clear();
+            logger.debug("calendar.fetch.skipped", "not in the layout")?;
+        }
+    }
     let mut failures = Vec::new();
 
     let weather_response = match settings.weather {
         None => {
-            logger.debug("weather.fetch.skipped", "weather=off")?;
+            logger.debug("weather.fetch.skipped", weather_off)?;
             None
         }
         Some(location) => {
@@ -89,7 +108,7 @@ pub fn refresh(
 
     let headlines = match settings.news_feeds.split_first() {
         None => {
-            logger.debug("news.fetch.skipped", "news=off")?;
+            logger.debug("news.fetch.skipped", news_off)?;
             None
         }
         Some((main_feed, other_feeds)) => match read_news(main_feed, other_feeds, logger) {

@@ -79,23 +79,31 @@ pub(super) fn read_render_inputs(
         }
         None => None,
     };
-    let device_rules =
-        crate::devices::read_rules(&crate::paths::data(crate::devices::DEFAULT_DEVICES_FILE))?;
+    let needs = layout.needs();
+    let device_rules = if needs.batteries {
+        crate::devices::read_rules(&crate::paths::data(crate::devices::DEFAULT_DEVICES_FILE))?
+    } else {
+        Vec::new()
+    };
     let sensors = crate::sensors::read_sensors(
         &device_rules,
         &crate::paths::data(crate::sensors::DEFAULT_CACHE_FILE),
+        &needs,
     );
     let bluetooth_batteries = sensors.batteries;
     let system_stats = sensors.stats;
     logger.debug(
         "sensors.read.completed",
         &format!(
-            "source={} devices={} cpu={}% memory={}% disks={} uptime={}s",
-            if sensors.measured {
+            "source={} needs=[{}] devices={} cpu={}% memory={}% disks={} uptime={}s",
+            if !needs.sensors() {
+                "none"
+            } else if sensors.measured {
                 "measured"
             } else {
                 "cache"
             },
+            needs.sensor_key(),
             bluetooth_batteries
                 .iter()
                 .map(|battery| format!("{}:{}%", battery.kind.key(), battery.percent))
